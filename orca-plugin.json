@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pulse-monitor",
   "name": "Pulse Monitor for Orca",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Track token usage, estimated costs and live output speed by bot, project or model. Inspect sessions, set budget alerts and monitor CPU, memory, network and disk across machines.",
   "icon": "assets/icon.png",
   "cover": {
@@ -36,11 +36,11 @@
     }
   ],
   "author": {
-    "name": "DeaglePC",
-    "url": "https://github.com/DeaglePC"
+    "name": "reed1898 (fork of DeaglePC)",
+    "url": "https://github.com/reed1898/orca-monitor"
   },
-  "repository": "https://github.com/DeaglePC/orca-monitor",
-  "homepage": "https://github.com/DeaglePC/orca-monitor",
+  "repository": "https://github.com/reed1898/orca-monitor",
+  "homepage": "https://github.com/reed1898/orca-monitor",
   "license": "MIT",
   "engines": {
     "orca": ">=1.4.291"
