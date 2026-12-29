@@ -7,6 +7,7 @@
 //   5. Orca Host API agent.listSessions & agents.list (fallback + active running signals)
 
 import * as fs from 'node:fs/promises'
+import { anchorAt, readCodexLines, type Cursor } from './codex-stream'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -142,6 +143,22 @@ interface CachedFileEntry {
     model: string
     provider: string
   }
+}
+
+interface CodexEntry extends CachedFileEntry {
+  identity: string
+  ctimeMs: number
+  cursor: Cursor
+  sessionId: string
+  cwd: string | null
+  model: string
+  prevTotal: { input: number; cached: number; cacheWrite: number; output: number; reasoning: number; total: number }
+  prevTs: number | null
+  callIdToTool: Map<string, string>
+}
+
+function identity(st: fs.FileStat): string {
+  return st.dev + ':' + st.ino
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -316,7 +333,10 @@ export class TokenCollector {
   private samplingLive: Promise<SpeedSample> | null = null
 
   // Incremental file caches for Codex & Claude JSONL
-  private codexFileCache = new Map<string, CachedFileEntry>()
+  private codexFileCache = new Map<string, CodexEntry>()
+  private codexReads = new Map<string, Promise<CodexEntry>>()
+  private codexFailures = new Map<string, { retryAt: number; delay: number }>()
+  private codexIncomplete = false
   private claudeFileCache = new Map<string, CachedFileEntry>()
 
   // Real-time velocity tracking
@@ -722,6 +742,7 @@ export class TokenCollector {
     return {
       summary: {
         ...totals.summary,
+        codexIncomplete: this.codexIncomplete && (agentFilter === 'all' || agentFilter === 'codex'),
         liveSpeedTps: Math.round(globalLiveSpeed * 10) / 10,
         liveOutputSpeedTps: Math.round(globalLiveOutputSpeed * 10) / 10,
         peakSpeedTps: Math.max(totals.summary.peakSpeedTps, Math.round(globalLiveSpeed * 10) / 10),
@@ -850,6 +871,7 @@ export class TokenCollector {
     })
 
     const summary = summarizeUsage(rangeEvents, globalLiveSpeed, globalLiveOutputSpeed, globalActiveStreams)
+    if (this.codexIncomplete && (agentFilter === 'all' || agentFilter === 'codex')) summary.codexIncomplete = true
     const previousSummary = range === 'all' ? null : summarizeUsage(previousEvents)
     const focusSummary = focusStart === null ? null : historicalFocus
       ? summarizeUsage(filtered)
@@ -2252,64 +2274,106 @@ export class TokenCollector {
     const allEvents: TokenEventRecord[] = []
     const contentStats = new Map<string, SessionContentStats>()
 
+    const selected = new Set(files)
+    for (const key of this.codexFileCache.keys()) {
+      if (!selected.has(key)) this.codexFileCache.delete(key)
+    }
+    for (const key of this.codexFailures.keys()) {
+      if (!selected.has(key)) this.codexFailures.delete(key)
+    }
+
+    let incomplete = false
     for (const file of files) {
       try {
-        const st = await fs.stat(file)
-        const cached = this.codexFileCache.get(file)
-        if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
-          for (const ev of cached.events) allEvents.push(ev)
-          if (cached.contentStats) contentStats.set(cached.contentStats.sessionId, cached.contentStats)
-          continue
-        }
-
         const parsed = await this.parseCodexJsonlFile(file)
-        this.codexFileCache.set(file, {
-          mtimeMs: st.mtimeMs,
-          size: st.size,
-          events: parsed.events,
-          contentStats: parsed.contentStats,
-          latestTotals: parsed.latestTotals
-        })
+        incomplete ||= parsed.cursor.incomplete || parsed.cursor.partial
         for (const ev of parsed.events) allEvents.push(ev)
         if (parsed.contentStats) contentStats.set(parsed.contentStats.sessionId, parsed.contentStats)
       } catch {
-        // skip unreadable file
+        incomplete = true
+        // A transient append failure must not erase previously verified usage.
+        const last = this.codexFileCache.get(file)
+        if (!last) continue
+        const st = await fs.stat(file).catch(() => null)
+        if (!st || identity(st) !== last.identity || st.size <= last.size) continue
+        for (const ev of last.events) allEvents.push(ev)
+        if (last.contentStats) contentStats.set(last.contentStats.sessionId, last.contentStats)
       }
     }
-
+    this.codexIncomplete = incomplete
     return { events: allEvents, contentStats }
   }
 
-  private async parseCodexJsonlFile(filePath: string): Promise<{
-    events: TokenEventRecord[]
-    contentStats?: SessionContentStats
-    latestTotals?: CachedFileEntry['latestTotals']
-  }> {
-    const content = await fs.readFile(filePath, 'utf8')
-    const lines = content.split('\n')
+  // History and live sampling share one transactional read per path.
+  private async parseCodexJsonlFile(filePath: string): Promise<CodexEntry> {
+    const pending = this.codexReads.get(filePath)
+    if (pending) return pending
+    const failure = this.codexFailures.get(filePath)
+    if (failure && Date.now() < failure.retryAt) throw new Error('Codex read backed off')
+    const read = this.readCodexFile(filePath)
+    this.codexReads.set(filePath, read)
+    try {
+      const parsed = await read
+      this.codexFileCache.set(filePath, parsed)
+      this.codexFailures.delete(filePath)
+      return parsed
+    } catch (error) {
+      const delay = Math.min(300_000, (failure?.delay ?? 15_000) * 2)
+      this.codexFailures.set(filePath, { delay, retryAt: Date.now() + delay })
+      throw error
+    } finally {
+      this.codexReads.delete(filePath)
+    }
+  }
 
-    let sessionId = path.basename(filePath, '.jsonl')
-    let cwd: string | null = null
-    let model = 'codex'
-    let prevTotal = { input: 0, cached: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0 }
-    let prevTs: number | null = null
+  private async readCodexFile(filePath: string): Promise<CodexEntry> {
+    const cached = this.codexFileCache.get(filePath)
+    const st = await fs.stat(filePath)
+    if (cached && cached.identity === identity(st) && cached.size === st.size &&
+        cached.mtimeMs === st.mtimeMs && cached.ctimeMs === st.ctimeMs) return cached
 
-    let toolBytes = 0
-    let reasoningBytes = 0
-    let llmBytes = 0
-    let userBytes = 0
-    let systemBytes = 0
-    let toolCallsCount = 0
-    const callIdToTool = new Map<string, string>()
-    const toolMap = new Map<string, { calls: number; bytes: number }>()
+    const file = await fs.open(filePath, 'r')
+    try {
+      const snapshot = await file.stat()
+      const previous = cached && cached.identity === identity(snapshot) && snapshot.size > cached.size &&
+        cached.cursor.anchor === await anchorAt(file, cached.size) ? cached : undefined
+      const parsed = await this.parseCodexSnapshot(filePath, file, snapshot, previous)
+      const after = await fs.stat(filePath)
+      if (identity(after) !== parsed.identity || after.size < parsed.size ||
+          (after.size === parsed.size && after.ctimeMs !== parsed.ctimeMs)) {
+        throw new Error('Codex file changed during scan')
+      }
+      return parsed
+    } finally {
+      await file.close()
+    }
+  }
 
-    // Bucket per-event deltas into individual events so trends are accurate
-    const events: TokenEventRecord[] = []
-    let latestTotals: CachedFileEntry['latestTotals'] | undefined
+  private async parseCodexSnapshot(
+    filePath: string, file: fs.FileHandle, snapshot: fs.FileStat, previous?: CodexEntry
+  ): Promise<CodexEntry> {
+    let sessionId = previous?.sessionId ?? path.basename(filePath, '.jsonl')
+    let cwd = previous?.cwd ?? null
+    let model = previous?.model ?? 'codex'
+    let prevTotal = previous?.prevTotal ?? { input: 0, cached: 0, cacheWrite: 0, output: 0, reasoning: 0, total: 0 }
+    let prevTs = previous?.prevTs ?? null
+    const stats = previous?.contentStats
+    let toolBytes = stats?.toolBytes ?? 0
+    let reasoningBytes = stats?.reasoningBytes ?? 0
+    let llmBytes = stats?.llmBytes ?? 0
+    let userBytes = stats?.userBytes ?? 0
+    let systemBytes = stats?.systemBytes ?? 0
+    let toolCallsCount = stats?.toolCalls ?? 0
+    const callIdToTool = new Map(previous?.callIdToTool)
+    const toolMap = new Map(stats?.tools.map(t => [t.name, { calls: t.calls, bytes: t.bytes }]))
+    const events = previous?.events.slice() ?? []
+    let latestTotals = previous?.latestTotals
+    const cursor: Cursor = previous ? { ...previous.cursor } : {
+      offset: 0, line: 0, skipping: false, incomplete: false, partial: false, anchor: ''
+    }
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim()
-      if (!line) continue
+    await readCodexLines(file, snapshot.size, cursor, (line, i) => {
+      if (!line) return
       const isMetaOrToken =
         line.includes('"token_count"') ||
         line.includes('"session_meta"') ||
@@ -2319,7 +2383,7 @@ export class TokenCollector {
         line.includes('"compacted"') ||
         line.includes('"world_state"')
       if (!isMetaOrToken && !isContentItem) {
-        continue
+        return
       }
 
       let obj: {
@@ -2361,29 +2425,34 @@ export class TokenCollector {
       try {
         obj = JSON.parse(line)
       } catch {
-        continue
+        cursor.incomplete = true
+        return
       }
 
       if (obj.type === 'session_meta' && obj.payload) {
         if (obj.payload.id) sessionId = obj.payload.id
         if (obj.payload.cwd) cwd = obj.payload.cwd
         if (obj.payload.model) model = obj.payload.model
-        continue
+        return
       }
       if (obj.type === 'turn_context' && obj.payload) {
         if (obj.payload.cwd) cwd = obj.payload.cwd
         if (obj.payload.model) model = obj.payload.model
-        continue
+        return
       }
       if (obj.type === 'compacted' || obj.type === 'world_state') {
         systemBytes += Math.max(0, line.length - 80)
-        continue
+        return
       }
       if (obj.type === 'response_item' && obj.payload) {
         const p = obj.payload
         const pType = p.type || ''
         if (pType === 'custom_tool_call' || pType === 'function_call' || pType === 'web_search_call') {
-          const tName = p.name || (pType === 'web_search_call' ? 'web_search' : 'tool')
+          let tName = p.name || (pType === 'web_search_call' ? 'web_search' : 'tool')
+          if (typeof tName !== 'string' || tName.length > 256 || (toolMap.size >= 256 && !toolMap.has(tName))) {
+            cursor.incomplete = true
+            tName = 'tool'
+          }
           const sz = Math.max(
             20,
             typeof p.arguments === 'string'
@@ -2394,13 +2463,23 @@ export class TokenCollector {
           )
           toolBytes += sz
           toolCallsCount += 1
-          if (p.call_id) callIdToTool.set(p.call_id, tName)
+          if (p.call_id && (typeof p.call_id !== 'string' || p.call_id.length > 256)) {
+            cursor.incomplete = true
+          } else if (p.call_id) {
+            if (callIdToTool.size >= 1024) {
+              const oldest = callIdToTool.keys().next()
+              if (!oldest.done) callIdToTool.delete(oldest.value)
+              cursor.incomplete = true
+            }
+            callIdToTool.set(p.call_id, tName)
+          }
           const cur = toolMap.get(tName) ?? { calls: 0, bytes: 0 }
           cur.calls += 1
           cur.bytes += sz
           toolMap.set(tName, cur)
         } else if (pType === 'custom_tool_call_output' || pType === 'function_call_output') {
           const tName = (p.call_id && callIdToTool.get(p.call_id)) || 'tool'
+          if (p.call_id) callIdToTool.delete(p.call_id)
           const sz = Math.max(
             10,
             typeof p.output === 'string' ? p.output.length : Math.max(0, line.length - 120)
@@ -2421,13 +2500,13 @@ export class TokenCollector {
           else if (p.role === 'user') userBytes += sz
           else systemBytes += sz
         }
-        continue
+        return
       }
-      if (obj.type !== 'event_msg' || obj.payload?.type !== 'token_count') continue
+      if (obj.type !== 'event_msg' || obj.payload?.type !== 'token_count') return
 
       const tot = obj.payload.info?.total_token_usage
       const last = obj.payload.info?.last_token_usage
-      if (!tot && !last) continue
+      if (!tot && !last) return
 
       const ts = obj.timestamp ? Date.parse(obj.timestamp) : Date.now()
       const validTs = Number.isFinite(ts) ? ts : Date.now()
@@ -2448,7 +2527,7 @@ export class TokenCollector {
 
         if (curTotal === prevTotal.total && curIn === prevTotal.input && curOut === prevTotal.output) {
           // Duplicate repeated token_count notification with no delta
-          continue
+          return
         }
 
         if (curIn >= prevTotal.input && curOut >= prevTotal.output) {
@@ -2493,7 +2572,7 @@ export class TokenCollector {
       const dTotal = dInput + dOutput
       if (dTotal <= 0) {
         prevTs = validTs
-        continue
+        return
       }
 
       const freshInput = Math.max(0, dInput - dCached - dCacheWrite)
@@ -2533,7 +2612,8 @@ export class TokenCollector {
         costUsd,
         outputEstimated: false
       })
-    }
+    })
+    cursor.anchor = await anchorAt(file, snapshot.size)
 
     const contentStats: SessionContentStats | undefined =
       toolBytes + reasoningBytes + llmBytes + userBytes + systemBytes > 0
@@ -2549,7 +2629,10 @@ export class TokenCollector {
           }
         : undefined
 
-    return { events, contentStats, latestTotals }
+    return {
+      events, contentStats, latestTotals, sessionId, cwd, model, prevTotal, prevTs, callIdToTool, cursor,
+      identity: identity(snapshot), size: snapshot.size, mtimeMs: snapshot.mtimeMs, ctimeMs: snapshot.ctimeMs
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -3019,20 +3102,14 @@ export class TokenCollector {
       for (const file of files) {
         try {
           const st = await fs.stat(file)
-          const cache = cfg.kind === 'codex' ? this.codexFileCache : this.claudeFileCache
-          const prev = cache.get(file)
+          const prev = this.claudeFileCache.get(file)
           let latest = prev?.latestTotals
-          if (!prev || prev.mtimeMs !== st.mtimeMs || prev.size !== st.size) {
-            const parsed =
-              cfg.kind === 'codex'
-                ? await this.parseCodexJsonlFile(file)
-                : await this.parseClaudeJsonlFile(file)
-            cache.set(file, {
-              mtimeMs: st.mtimeMs,
-              size: st.size,
-              events: parsed.events,
-              contentStats: parsed.contentStats,
-              latestTotals: parsed.latestTotals
+          if (cfg.kind === 'codex' || !prev || prev.mtimeMs !== st.mtimeMs || prev.size !== st.size) {
+            const parsed = cfg.kind === 'codex'
+              ? await this.parseCodexJsonlFile(file)
+              : await this.parseClaudeJsonlFile(file)
+            if (cfg.kind === 'claude') this.claudeFileCache.set(file, {
+              mtimeMs: st.mtimeMs, size: st.size, ...parsed
             })
             if (parsed.contentStats) {
               this.sessionContentStats.set(parsed.contentStats.sessionId, parsed.contentStats)

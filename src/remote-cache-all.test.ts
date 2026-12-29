@@ -694,8 +694,8 @@ test('worker serves cached remote snapshots when peer goes offline, never wipes 
     const portB = serverB.getPeerServerPort()
 
     const customMachines = [
-      { id: 'peer-a', name: 'PeerA', mode: 'http', target: `http://127.0.0.1:${portA}/telemetry`, token: tokenA },
-      { id: 'peer-b', name: 'PeerB', mode: 'http', target: `http://127.0.0.1:${portB}/telemetry`, token: tokenB }
+      { id: 'peer-a', name: 'PeerA', mode: 'http' as const, target: `http://127.0.0.1:${portA}/telemetry`, token: tokenA },
+      { id: 'peer-b', name: 'PeerB', mode: 'http' as const, target: `http://127.0.0.1:${portB}/telemetry`, token: tokenB }
     ]
     const host = mockHost({
       settings: { remoteProbeEnabled: true, remoteProbeTimeoutSec: 2 },

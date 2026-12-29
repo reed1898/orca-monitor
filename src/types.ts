@@ -6,6 +6,7 @@ export type CurrencyCode = 'USD' | 'CNY'
 export type UiLanguage = 'auto' | 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'zh'
 
 export interface TokenSummary {
+  codexIncomplete?: boolean
   totalTokens: number
   inputTokens: number
   freshInputTokens: number

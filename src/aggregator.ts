@@ -96,6 +96,7 @@ export function mergeTokenSummaries(
   let peakSpeed = 0
 
   for (const { summary: s, isLive } of entries) {
+    if (s.codexIncomplete) out.codexIncomplete = true
     out.totalTokens += s.totalTokens || 0
     out.inputTokens += s.inputTokens || 0
     out.freshInputTokens += s.freshInputTokens || 0

@@ -8,6 +8,16 @@ module.exports = async (browser, panel) => {
   const activeText = async selector => (await $(selector).innerText()).trim()
   const ready = () => $('#refreshBtn:not(.is-spinning)').waitFor()
   assert.ok((await $('.rank-row').nth(3).boundingBox()).y < 740)
+  await page.evaluate(() => {
+    window.demo.summary.codexIncomplete = true
+  })
+  await page.click('#refreshBtn')
+  await ready()
+  assert.match(await activeText('#codexWarning'), /Codex 数据可能不完整/)
+  await page.evaluate(() => { delete window.demo.summary.codexIncomplete })
+  await page.click('#refreshBtn')
+  await ready()
+  assert.ok(await $('#codexWarning').isHidden())
   await page.selectOption('#sortSelect','cost')
   assert.match(await $('.rank-row').first().innerText(), /\$8\.40/)
   await page.click('[data-tab=models]')
@@ -256,9 +266,11 @@ module.exports = async (browser, panel) => {
     const current = window.makeSnapshot({source:'mac',range:'30d',agent:'all'})
     window.listeners['monitor.tick']({...current,sourceError:'peer_unreachable:timeout'})
   })
-  await $('#syncError').waitFor()
+  // v1.8 retains an exportable snapshot and marks the remote banner as cached.
+  await $('#remoteSourceBanner.is-cached .remote-cached-pill').waitFor()
+  assert.ok(await $('#syncError').isHidden())
   assert.equal(await activeText('#heroSpeed'),'—')
-  assert.equal(await $('#exportBtn').isDisabled(),true)
+  assert.equal(await $('#exportBtn').isDisabled(),false)
   await page.evaluate(() => window.listeners['monitor.snapshot']({
     ...window.makeSnapshot({source:'mac',range:'30d',agent:'all'}),
     sourceError:'peer_unreachable:timeout', bots:[], projects:[], summary:{totalTokens:0}

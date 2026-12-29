@@ -19,6 +19,7 @@ interface Buffer extends Uint8Array {
 }
 
 declare const Buffer: {
+  alloc(size: number): Buffer
   from(input: string, encoding?: string): Buffer
   from(input: Uint8Array | ArrayBuffer | number[]): Buffer
   concat(list: readonly Uint8Array[], totalLength?: number): Buffer
@@ -81,11 +82,23 @@ declare module 'node:fs/promises' {
   }
   export function readFile(path: string): Promise<Buffer>
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
+  export function appendFile(path: string, data: string | Uint8Array): Promise<void>
+  export function rename(from: string, to: string): Promise<void>
   export function writeFile(path: string, data: string | Uint8Array): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean }): Promise<string | undefined>
   export function mkdtemp(prefix: string): Promise<string>
   export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
-  export function stat(path: string): Promise<{ size: number; mtimeMs: number; isFile(): boolean; isDirectory(): boolean }>
+  export interface FileStat {
+    size: number; mtimeMs: number; ctimeMs: number; dev: number; ino: number
+    isFile(): boolean; isDirectory(): boolean
+  }
+  export interface FileHandle {
+    stat(): Promise<FileStat>
+    read(buffer: Buffer, offset: number, length: number, position: number): Promise<{ bytesRead: number }>
+    close(): Promise<void>
+  }
+  export function open(path: string, flags: string): Promise<FileHandle>
+  export function stat(path: string): Promise<FileStat>
   export function access(path: string): Promise<void>
   export function readdir(path: string): Promise<string[]>
   export function readdir(path: string, options: { withFileTypes: true }): Promise<Dirent[]>

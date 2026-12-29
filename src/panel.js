@@ -184,6 +184,7 @@
       sessions: 'sessions',
       requests: 'reqs',
       requestsLabel: 'Requests',
+      codexIncomplete: 'Codex data may be incomplete',
       estNote: 'incl. est. output',
       less: 'Less',
       more: 'More',
@@ -345,6 +346,7 @@
       sessions: '会话',
       requests: '次请求',
       requestsLabel: '请求数',
+      codexIncomplete: 'Codex 数据可能不完整',
       estNote: '含估算输出',
       less: '少',
       more: '多',
@@ -506,6 +508,7 @@
       sessions: '工作階段',
       requests: '次請求',
       requestsLabel: '請求數',
+      codexIncomplete: 'Codex 資料可能不完整',
       estNote: '含估算輸出',
       less: '少',
       more: '多',
@@ -667,6 +670,7 @@
       sessions: 'セッション',
       requests: '件',
       requestsLabel: 'リクエスト',
+      codexIncomplete: 'Codex データが不完全な可能性があります',
       estNote: '推定出力を含む',
       less: '少',
       more: '多',
@@ -828,6 +832,7 @@
       sessions: '세션',
       requests: '회 요청',
       requestsLabel: '요청 수',
+      codexIncomplete: 'Codex 데이터가 불완전할 수 있습니다',
       estNote: '추정 출력 포함',
       less: '적음',
       more: '많음',
@@ -989,6 +994,7 @@
       sessions: 'Sitzungen',
       requests: 'Anfr.',
       requestsLabel: 'Anfragen',
+      codexIncomplete: 'Codex-Daten evtl. unvollständig',
       estNote: 'inkl. gesch. Output',
       less: 'Weniger',
       more: 'Mehr',
@@ -1150,6 +1156,7 @@
       sessions: 'sessions',
       requests: 'req.',
       requestsLabel: 'Requêtes',
+      codexIncomplete: 'Données Codex potentiellement incomplètes',
       estNote: 'sortie est. incl.',
       less: 'Moins',
       more: 'Plus',
@@ -1311,6 +1318,7 @@
       sessions: 'sesiones',
       requests: 'pet.',
       requestsLabel: 'Peticiones',
+      codexIncomplete: 'Datos de Codex posiblemente incompletos',
       estNote: 'incl. salida est.',
       less: 'Menos',
       more: 'Más',
@@ -2538,6 +2546,8 @@
     if (!snap) return;
     const s = snap.summary;
 
+    $('codexWarning').hidden = !s.codexIncomplete;
+    $('codexWarning').textContent = s.codexIncomplete ? '⚠ ' + t('codexIncomplete') : '';
     $('heroTokens').textContent = fmtTokens(s.totalTokens);
     $('heroTokens').title = fmtInt(s.totalTokens);
     $('heroTokensSub').textContent = `${fmtInt(s.sessions)} ${t('sessions')} · ${fmtInt(s.requests)} ${t('requests')}`;

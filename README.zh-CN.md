@@ -252,7 +252,11 @@ flowchart LR
 
 ## 🚀 安装方式
 
-自 v1.6.1 起，插件显示为 **Pulse Monitor for Orca**，窄侧栏显示简称 **Pulse Monitor**。仓库地址、插件 ID（`DeaglePC.pulse-monitor`）、设置和命令 ID 都保持不变。通过 GitHub 安装的用户可直接使用下方的更新命令。
+从 GitHub 安装此分支的身份是 `reed1898.pulse-monitor`。原版 `deaglepc.pulse-monitor` 的发布者不同，更新原版不会切换到此分支。设置、远程缓存、配对凭据和共享状态没有受支持的跨身份无损迁移途径。
+
+保留原版安装，记下非敏感设置，安排共享中断窗口。在插件页停用原版后再启用此分支。核对新授权，重新配置、开启共享并重新配对，验证两端数据。不要复制凭据。本地会话历史留在原处，由新版重新扫描。如需回退，停用此分支，重新启用原版，按提示重新批准并核对共享和远程连接。卸载会删除已保存的数据。
+
+Codex 扫描最近 200 个文件。超过 1 MiB 的单行会跳过至下一换行符。扫描不完整时会显示提示，包括末行未写完或读取失败。失败后从 30 秒开始指数退避，最长五分钟，待后续刷新重试。
 
 ### 方式一：直接从 GitHub 安装（推荐）
 
@@ -260,22 +264,22 @@ flowchart LR
 
 ```bash
 # 1. 查看插件声明的权限并获取授权指纹
-orca plugin install DeaglePC/orca-monitor --json
+orca plugin install reed1898/orca-monitor@v1.8.2 --json
 
 # 2. 确认权限后，使用返回的 --approve 指纹完成安装
-orca plugin install DeaglePC/orca-monitor --approve <fingerprint> --json
+orca plugin install reed1898/orca-monitor@v1.8.2 --approve <fingerprint> --json
 ```
 
 后续一键更新到最新 Tag 版本：
 
 ```bash
-orca plugin update DeaglePC.pulse-monitor --json
+orca plugin update reed1898.pulse-monitor --json
 ```
 
 ### 方式二：从本地目录安装
 
 ```bash
-git clone https://github.com/DeaglePC/orca-monitor.git
+git clone https://github.com/reed1898/orca-monitor.git
 cd orca-monitor
 
 orca plugin validate . --json
@@ -284,7 +288,7 @@ orca plugin install . --json
 orca plugin install . --approve <fingerprint> --json
 ```
 
-安装完成后，在 Orca 右侧边栏打开 **Pulse Monitor for Orca** 面板（或运行 `orca plugin open DeaglePC.pulse-monitor --panel monitor-dashboard`），点击状态栏或面板右上角「大屏」即可打开全宽看板。
+安装完成后，在 Orca 右侧边栏打开 **Pulse Monitor for Orca** 面板（或运行 `orca plugin open reed1898.pulse-monitor --panel monitor-dashboard`），点击状态栏或面板右上角「大屏」即可打开全宽看板。
 
 ---
 

@@ -252,7 +252,11 @@ flowchart LR
 
 ## 🚀 Installation
 
-Since v1.6.1 the display name is **Pulse Monitor for Orca**. The compact sidebar shows **Pulse Monitor**. The repository, plugin ID (`DeaglePC.pulse-monitor`), settings and command IDs are unchanged. If you installed from GitHub, use the update command below.
+GitHub installs of this fork use `reed1898.pulse-monitor`. The original `deaglepc.pulse-monitor` has a different publisher. Updating it will not switch to the fork. There is no supported lossless transfer of settings, cached remote data, pairing credentials or sharing across these identities.
+
+Keep the original installed. Record non-secret settings, schedule a sharing interruption and disable the original in Plugins before enabling this fork. Review the new approval, reapply settings, enable sharing and pair peers again. Verify both ends. Never copy secrets. Local session history stays in place and is rescanned. To roll back, disable the fork, re-enable the original, approve if prompted and verify sharing and peer connections. Uninstalling removes saved data.
+
+Codex scans cover the latest 200 files. Records over 1 MiB are skipped through the next newline. A warning flags incomplete scans, including unfinished lines and read failures. Refresh retries failures after 30 seconds with exponential backoff up to five minutes.
 
 ### Option 1: Install from GitHub (Recommended)
 
@@ -260,22 +264,22 @@ Requires **Orca v1.4.291+** with plugins enabled (*Settings → Plugins → Turn
 
 ```bash
 # 1. Inspect the plugin's requested permissions and get the approval fingerprint
-orca plugin install DeaglePC/orca-monitor --json
+orca plugin install reed1898/orca-monitor@v1.8.2 --json
 
 # 2. Review the printed capabilities, then re-run with the returned --approve fingerprint
-orca plugin install DeaglePC/orca-monitor --approve <fingerprint> --json
+orca plugin install reed1898/orca-monitor@v1.8.2 --approve <fingerprint> --json
 ```
 
 To update to the latest tagged release later:
 
 ```bash
-orca plugin update DeaglePC.pulse-monitor --json
+orca plugin update reed1898.pulse-monitor --json
 ```
 
 ### Option 2: Install from Local Clone
 
 ```bash
-git clone https://github.com/DeaglePC/orca-monitor.git
+git clone https://github.com/reed1898/orca-monitor.git
 cd orca-monitor
 
 orca plugin validate . --json
@@ -284,7 +288,7 @@ orca plugin install . --json
 orca plugin install . --approve <fingerprint> --json
 ```
 
-Once installed, open the **Pulse Monitor for Orca** panel from Orca's right sidebar (or run `orca plugin open DeaglePC.pulse-monitor --panel monitor-dashboard`), or click the live metric in the status bar to launch the full-width Wide Dashboard tab.
+Once installed, open the **Pulse Monitor for Orca** panel from Orca's right sidebar (or run `orca plugin open reed1898.pulse-monitor --panel monitor-dashboard`), or click the live metric in the status bar to launch the full-width Wide Dashboard tab.
 
 ---
 
