@@ -96,6 +96,15 @@ module.exports = async (browser, panel) => {
       if (name !== 'monitor.lanPairing') return request(name, args)
       window.calls.push({name, args})
       switch (args.action) {
+        case 'upgrade':
+          return {...local, upgrade:{key:'attempt', name:'Render Lab', origin:'http://192.0.2.23:19680', code:viewer.code}}
+        case 'abortUpgrade': return local
+        case 'confirmUpgrade': {
+          const row = window.demo.customMachines.find(m => m.id === 'cfg-lab')
+          row.signed = true
+          delete row.token
+          return {...local, status:'connected'}
+        }
         case 'open': local.openUntil = Date.now() + 120000; break
         case 'state': if (local.openUntil) local.pending = [viewer]; break
         case 'approve': Object.assign(local, {openUntil:0, pending:[], approved:[viewer]}); break
@@ -119,6 +128,14 @@ module.exports = async (browser, panel) => {
   assert.equal(await activeText('#peerEndpointBanner strong'), 'http://100.64.1.2:19680/telemetry')
   const lan = action => $('#lanPairing [data-lan="' + action + '"]')
   const fits = () => $('#lanPairing').evaluate(el => el.scrollWidth <= el.clientWidth + 1)
+  await $('[data-upgrade-peer=lab]').click()
+  assert.deepEqual(await last('lanPairing'), {action:'upgrade', id:'cfg-lab'})
+  assert.ok(await $('#machineFormDrawer').isHidden())
+  assert.equal(await $('#mfToken').inputValue(), '')
+  assert.match(await activeText('#lanPairing'), /已核对，确认切换/)
+  assert.ok(await fits())
+  await lan('abortUpgrade').click()
+  assert.deepEqual(await last('lanPairing'), {action:'abortUpgrade', id:'attempt'})
   await lan('open').click()
   await page.clock.fastForward(2100)
   await lan('approve').waitFor()
@@ -151,6 +168,11 @@ module.exports = async (browser, panel) => {
   await $('[data-delete-custom=signed]').waitFor()
   assert.equal(await $('[data-bind-machine=build]').count(), 0)
   assert.equal(await $('[data-bind-machine=lab]').count(), 1)
+  await $('[data-upgrade-peer=lab]').click()
+  await lan('confirmUpgrade').click()
+  assert.deepEqual(await last('lanPairing'), {action:'confirmUpgrade', id:'attempt'})
+  await $('[data-upgrade-peer=lab]').waitFor({state:'detached'})
+  assert.equal(await $('[data-bind-machine=lab]').count(), 0)
   await $('[data-machine-test=build]').click()
   assert.deepEqual(await last('testMachine'), {mode:'http', target:'http://192.0.2.22:19680', signed:true})
   await page.evaluate(() => { window.testResult = {ok:false, code:'unauthorized'} })

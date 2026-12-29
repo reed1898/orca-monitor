@@ -258,6 +258,16 @@ Keep the original installed. Record non-secret settings, schedule a sharing inte
 
 Codex scans cover the latest 200 files. Records over 1 MiB are skipped through the next newline. A warning flags incomplete scans, including unfinished lines and read failures. Refresh retries failures after 30 seconds with exponential backoff up to five minutes.
 
+### v1.8.4 local candidate · Switch an existing HTTP card to pairing
+
+The GitHub commands below still target released v1.8.3. Keep the viewer’s plugin identity and profile. The sharing host can remain on v1.8.3.
+
+1. Enable remote probes on the viewer. Check that the manual HTTP card uses the trusted private or shared IPv4 address, port and optional `/telemetry` path. The host must listen on that address and allow the viewer’s source. Keep the existing card.
+2. On the host choose **Machines → Allow pairing**. On the viewer click **Switch to pairing** on the original card. Within two minutes compare the address and codes. Approve on the host only if they match. For an approved key, compare against **Authorized viewers**.
+3. Click **Verified, switch** on the viewer. The viewer checks approval and reads live telemetry with signed requests before writing. If approval is pending, confirm again after approval. Check live health and tokens. If the save succeeded but refresh failed, reload and verify the same card.
+
+The switch preserves the name, address, configuration ID, device link and existing cache. No token transfer is needed. Cancellation or failure before saving leaves the card intact. Host approval may persist independently. A successful switch removes the old Bearer from this record without revoking other devices. HTTP alone does not authenticate the host. Verify the network and both displays.
+
 ### Option 1: Install from GitHub (Recommended)
 
 Requires **Orca v1.4.291+** with plugins enabled (*Settings → Plugins → Turn on plugins*):

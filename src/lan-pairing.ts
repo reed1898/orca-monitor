@@ -23,10 +23,11 @@ interface PairingOptions {
   canSave(peer: LanCandidate): boolean
   save(peer: LanCandidate): Promise<void>
   find?: () => Promise<LanCandidate[]>
+  upgrade?: import('./pair-upgrade').PairUpgrade
   request?: typeof fetchPeerJson
 }
 
-function lanOrigin(target: string): string | null {
+export function lanOrigin(target: string): string | null {
   try {
     const url = new URL(target.includes('://') ? target : 'http://' + target)
     if (url.protocol !== 'http:' || !isPeerIPv4(url.hostname) || Number(url.port || 80) < 1024 ||
@@ -105,6 +106,12 @@ export class LanPairing {
   async handle(input: LanPairingRequest): Promise<LanPairingState> {
     const id = input?.id || ''
     switch (input?.action) {
+      case 'upgrade':
+      case 'confirmUpgrade':
+      case 'abortUpgrade':
+        if (this.outgoing && Date.now() >= this.outgoing.expires) this.cancel()
+        if (!this.opts.upgrade || this.outgoing) return this.state({ error: 'conflict' })
+        return this.state(await this.opts.upgrade.handle(input))
       case 'state': return this.state()
       case 'open': {
         const port = this.opts.port()
@@ -167,6 +174,7 @@ export class LanPairing {
       return this.state({ candidates: [...candidates.values()] })
     }
     if (input.action === 'connect') {
+      if (this.opts.upgrade?.busy()) return this.state({ error: 'conflict' })
       const target = lanOrigin(input.target || '')
       if (!target) return this.state({ error: 'unavailable' })
       const peer = { name: new URL(target).hostname, target, linkedDeviceId: input.linkedDeviceId }
@@ -177,6 +185,7 @@ export class LanPairing {
       } catch {
         return this.state({ error: 'keychain' })
       }
+      if (this.opts.upgrade?.busy()) return this.state({ error: 'conflict' })
       this.outgoing = { peer, code, expires: Date.now() + WINDOW }
     } else if (input.action !== 'poll') return this.state({ error: 'unavailable' })
 

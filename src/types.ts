@@ -344,7 +344,7 @@ export interface LanCandidate {
 }
 
 export interface LanPairingRequest {
-  action: 'state' | 'open' | 'close' | 'approve' | 'deny' | 'revoke' | 'find' | 'connect' | 'poll' | 'cancel'
+  action: 'upgrade' | 'confirmUpgrade' | 'abortUpgrade' | 'state' | 'open' | 'close' | 'approve' | 'deny' | 'revoke' | 'find' | 'connect' | 'poll' | 'cancel'
   id?: string
   target?: string
   linkedDeviceId?: string
@@ -362,8 +362,9 @@ export interface LanPairingState {
   approved: LanViewer[]
   candidates?: LanCandidate[]
   code?: string
-  status?: 'waiting' | 'connected' | 'denied'
-  error?: 'disabled' | 'unavailable' | 'expired' | 'keychain' | 'conflict' | 'unreachable' | 'discovery'
+  upgrade?: { key: string; name: string; origin: string; code: string; deadline: number }
+  status?: 'waiting' | 'connected' | 'denied' | 'refreshFailed'
+  error?: 'denied' | 'pending' | 'verification' | 'writeFailed' | 'disabled' | 'unavailable' | 'expired' | 'keychain' | 'conflict' | 'unreachable' | 'discovery'
 }
 
 export interface FleetSummary {

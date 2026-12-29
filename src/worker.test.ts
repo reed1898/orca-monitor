@@ -1115,3 +1115,46 @@ test('a stale form cannot save a new remote configuration after probes are disab
     await worker.deactivate()
   }
 })
+
+test('manual upgrade keeps the same storage row and cache, rejects a stale form and survives restart', async () => {
+  const old = { id: 'fixture', name: 'Alias', linkedDeviceId: 'env:fixture', mode: 'http' as const,
+    target: 'http://100.64.1.2:19680/telemetry', token: 'manual-fixture' }
+  const cache = 'remoteTokenCache.v1:env%3Afixture'
+  const host = mockHost({ settings: { remoteProbeEnabled: true }, storage: {
+    customMachines: [old], [cache]: { sentinel: 1 }
+  } })
+  class LocalOnly extends MachineCollector {
+    override async sampleAll() { return this.getCurrentMachines() }
+  }
+  workerModule.setWorkerDepsForTest({
+    disablePolling: true, machineCollector: new LocalOnly({ cliRunner: new TestCli() }),
+    upgradeRequest: async <T>(url: string, auth: import('./peer-client').PeerAuth, _ms: number, method = 'GET') => {
+      if (typeof auth !== 'function' || !auth(url, method).startsWith('Pulse1 ')) throw new Error('not signed')
+      if (url.endsWith('/telemetry')) return { schemaVersion: 1, hostname: 'demo', cpu: { usagePercent: 5, loadAvg: [] },
+        memory: { usagePercent: 1 }, network: { rxBytesPerSec: 0 }, disk: { usagePercent: 10 }, orca: {} } as T
+      return { status: 'connected', name: 'different' } as T
+    }
+  })
+  let worker = await mountWorker(workerModule, { host })
+  try {
+    const begin = () => worker.request('monitor.lanPairing', { action: 'upgrade', id: old.id })
+    const first = await begin()
+    assert.ok(first.upgrade)
+    assert.ok(!JSON.stringify(first).includes(old.token))
+    await worker.request('monitor.saveCustomMachine', { ...old, name: 'Renamed' })
+    const stale = await worker.request('monitor.lanPairing', { action: 'confirmUpgrade', id: first.upgrade!.key })
+    assert.equal(stale.error, 'expired')
+    const next = await begin()
+    const result = await worker.request('monitor.lanPairing', { action: 'confirmUpgrade', id: next.upgrade!.key })
+    assert.equal(result.status, 'refreshFailed') // No live machine in the offline collector
+    const { token, ...rest } = old
+    assert.deepEqual(host.data().storage.customMachines, [{ ...rest, name: 'Renamed', signed: true }])
+    assert.deepEqual(host.data().storage[cache], { sentinel: 1 })
+    await worker.deactivate()
+    worker = await mountWorker(workerModule, { host })
+    await assert.rejects(() => worker.request('monitor.saveCustomMachine', old), /Pairing conflict/)
+    assert.deepEqual(host.data().storage.customMachines, [{ ...rest, name: 'Renamed', signed: true }])
+  } finally {
+    await worker.deactivate()
+  }
+})

@@ -1439,6 +1439,13 @@
     hideMachineHint: ['Hide and stop probing on this viewer. Orca connections are kept.', '在本机隐藏并停止探测，保留 Orca 配对和主机配置。', '在本機隱藏並停止探測，保留 Orca 配對和主機設定。', 'この端末で非表示にし、監視を停止します。Orca の接続設定は保持されます。', '이 기기에서 숨기고 모니터링을 중지합니다. Orca 연결은 유지됩니다.', 'Auf diesem Gerät ausblenden und Überwachung stoppen. Orca-Verbindungen bleiben erhalten.', 'Masquer et arrêter la surveillance sur cet appareil. Les connexions Orca sont conservées.', 'Ocultar y dejar de supervisar en este equipo. Se mantienen las conexiones de Orca.'],
     hiddenMachines: ['Hidden machines', '已隐藏的机器', '已隱藏的機器', '非表示のマシン', '숨긴 기기', 'Ausgeblendete Geräte', 'Machines masquées', 'Equipos ocultos'],
     restoreMachine: ['Restore', '恢复', '還原', '再表示', '다시 표시', 'Einblenden', 'Rétablir', 'Restaurar'],
+    upgradePeer: ['Switch to pairing', '改用配对', '改用配對', 'ペアリングに変更', '페어링으로 전환', 'Auf Kopplung umstellen', 'Passer au jumelage', 'Cambiar a vinculación'],
+    upgradeCheck: ['Check the address and code on the host. Approve there or check Authorized viewers, then confirm here.', '请核对地址和验证码。在共享端点「允许」，已授权时请在「已授权设备」核对，再在此确认。', '核對位址及代碼。在分享端允許或核對已授權裝置後確認。', '共有側でアドレスとコードを照合し、許可済み端末を確認してから確定してください。', '공유 기기에서 주소와 코드를 대조하고 승인을 확인하세요.', 'Adresse und Code am Host prüfen, dort zulassen oder die Freigabe prüfen und hier bestätigen.', 'Vérifiez adresse, code et autorisation sur l’hôte avant de confirmer.', 'Comprueba la dirección, el código y la autorización en el host antes de confirmar.'],
+    upgradeConfirm: ['Verified, switch', '已核对，确认切换', '已核對，確認切換', '照合して切り替え', '확인 후 전환', 'Geprüft, umstellen', 'Vérifié, basculer', 'Verificado, cambiar'],
+    upgradePending: ['Awaiting host approval', '等待共享端批准', '等待分享端核准', '許可待ち', '승인 대기 중', 'Warte auf Freigabe', 'En attente d’autorisation', 'Esperando aprobación'],
+    upgradeFailed: ['Verification failed. No switch.', '签名验证失败，未切换', '驗證失敗，未切換', '検証失敗、変更なし', '확인 실패, 변경 없음', 'Prüfung fehlgeschlagen, keine Änderung', 'Échec de vérification, aucun changement', 'Verificación fallida, sin cambios'],
+    upgradeWrite: ['Could not save. Reload to check.', '保存失败，请重新加载核对', '儲存失敗，請重新載入', '保存失敗、再読み込みしてください', '저장 실패, 새로 고침하세요', 'Speichern fehlgeschlagen, neu laden', 'Échec de sauvegarde, actualisez', 'Error al guardar, recarga'],
+    upgradeRefresh: ['Pairing saved. Refresh failed.', '已保存配对，刷新失败，请重新加载', '配對已儲存，重新整理失敗', '保存済み、更新失敗', '저장됨, 새로 고침 실패', 'Gespeichert, Aktualisierung fehlgeschlagen', 'Jumelage enregistré, échec d’actualisation', 'Vinculación guardada, error al actualizar'],
     lanFind: ['Find on LAN', '发现局域网', '搜尋區域網路', 'LAN を検索', 'LAN 검색', 'Im LAN suchen', 'Chercher sur le réseau', 'Buscar en la red'],
     lanFinding: ['Searching…', '正在搜索…', '正在搜尋…', '検索中…', '검색 중…', 'Suche läuft…', 'Recherche…', 'Buscando…'],
     lanOpen: ['Allow pairing', '允许配对', '允許配對', 'ペアリングを許可', '페어링 허용', 'Kopplung erlauben', 'Autoriser le jumelage', 'Permitir vinculación'],
@@ -4071,7 +4078,7 @@
   // Only the worker holds the signing key. Both panels receive display codes and
   // opaque request IDs, and neither screen needs the other machine's bearer token.
   const lan = {
-    openUntil: 0, pending: [], approved: [], candidates: null, linkedDeviceId: null,
+    upgrade: null, upgradeTimer: null, openUntil: 0, pending: [], approved: [], candidates: null, linkedDeviceId: null,
     code: '', name: '', error: '', busy: '', active: '', request: 0, timer: null
   };
   const lanMarkup = new WeakMap();
@@ -4083,6 +4090,7 @@
     const active = state.view === 'machines' && !document.hidden && (viewer || host)
       ? JSON.stringify([viewer, host]) : '';
     if (!viewer) {
+      lan.upgrade = null;
       lan.code = '';
       lan.candidates = null;
     }
@@ -4116,7 +4124,7 @@
     const identity = (name, code) => `<div class="lan-label"><strong><bdi>${escHtml(name)}</bdi></strong><span class="lan-code">${escHtml(code)}</span></div>`;
     const controls = [];
     const rows = [];
-    if (settings.remoteProbeEnabled && !lan.code) {
+    if (settings.remoteProbeEnabled && !lan.code && !lan.upgrade) {
       controls.push(button('find', t(lan.busy === 'find' ? 'lanFinding' : 'lanFind')));
     }
     if (host) {
@@ -4129,7 +4137,13 @@
         rows.push(`<div class="lan-row">${identity(peer.name, peer.code)}${button('deny', t('lanDeny'), id)}${button('approve', t('lanAllow'), id, true)}</div>`);
       }
     }
-    if (lan.code) {
+    if (lan.upgrade) {
+      const u = lan.upgrade;
+      rows.push(`<div>${escHtml(t('upgradeCheck'))}</div>
+        <div class="lan-row">${identity(u.name, u.code)}</div>
+        <div class="mono">${escHtml(u.origin)}</div>
+        <div class="lan-row">${button('confirmUpgrade', t('upgradeConfirm'), '', true)}${button('abortUpgrade', t('cancel'))}</div>`);
+    } else if (lan.code) {
       rows.push(`<div>${escHtml(t('lanCompare'))}</div>
         <div class="lan-row">${identity(lan.name, lan.code)}${button('cancel', t('cancel'))}</div>`);
     } else if (lan.candidates) {
@@ -4142,7 +4156,7 @@
       });
     }
     if (lan.error) {
-      const keys = { expired:'lanExpired', denied:'lanDenied', keychain:'lanKeychain', conflict:'lanConflict', discovery:'lanDiscoveryError' };
+      const keys = { pending:'upgradePending', verification:'upgradeFailed', writeFailed:'upgradeWrite', expired:'lanExpired', denied:'lanDenied', keychain:'lanKeychain', conflict:'lanConflict', discovery:'lanDiscoveryError' };
       const message = machineText(lan.error) || t(keys[lan.error] || 'lanUnavailable');
       rows.push(`<div class="lan-error">${escHtml(message)}</div>`);
     }
@@ -4194,6 +4208,28 @@
       lan.pending = reply.pending || [];
       lan.approved = reply.approved || [];
     }
+    const upgrading = ['upgrade','confirmUpgrade','abortUpgrade'].includes(action);
+    if (upgrading) {
+      if (reply.error !== 'pending') {
+        clearTimeout(lan.upgradeTimer);
+        lan.upgrade = reply.upgrade || null;
+        if (lan.upgrade) {
+          const active = lan.upgrade;
+          lan.upgradeTimer = setTimeout(() => {
+            if (lan.upgrade !== active || lan.busy === 'confirmUpgrade') return;
+            lan.upgrade = null;
+            lan.error = 'expired';
+            renderLanPairing();
+          }, 120000);
+        }
+      }
+      lan.candidates = null;
+      if (reply.status === 'connected' || reply.status === 'refreshFailed') {
+        showToast(reply.status === 'connected' ? machineText('ok') : t('upgradeRefresh'));
+        machineTests.clear();
+        void loadSnapshot(false);
+      }
+    }
     if (reply.error) {
       if (action !== 'state') lan.error = reply.error;
       if (action === 'poll') lan.code = '';
@@ -4215,7 +4251,7 @@
       }
     }
     renderLanPairing();
-    if (action === 'find' || action === 'connect') $('lanPairing').scrollIntoView({ block: 'nearest' });
+    if (upgrading || action === 'find' || action === 'connect') $('lanPairing').scrollIntoView({ block: 'nearest' });
     if (lan.active && (lan.code || lan.openUntil > Date.now())) {
       lan.timer = setTimeout(() => void requestLan({ action: lan.code ? 'poll' : 'state' }), 2000);
     }
@@ -4225,7 +4261,9 @@
     const btn = event.target.closest('[data-lan]');
     if (!btn || btn.disabled) return;
     const { lan: action, id, index } = btn.dataset;
-    if (action === 'connect') {
+    if (action === 'confirmUpgrade' || action === 'abortUpgrade') {
+      if (lan.upgrade) void requestLan({ action, id: lan.upgrade.key });
+    } else if (action === 'connect') {
       const peer = lan.candidates?.[index];
       if (peer) void requestLan({ action, target: peer.target, linkedDeviceId: lan.linkedDeviceId || peer.linkedDeviceId }, peer.name);
     } else if (action === 'dismiss') {
@@ -4379,7 +4417,9 @@
     const compact = machineLayout === 'list';
     const expanded = !compact || expandedMachines.has(m.id);
     const canTest = m.probeMode === 'ssh' || m.probeMode === 'http';
-    const signed = machineConfig(m).signed;
+    const cfg = (state.snapshot.customMachines || []).find(c => c.id === m.customConfigId);
+    const signed = cfg?.signed === true;
+    const canUpgrade = cfg?.mode === 'http' && !signed && state.snapshot.settings?.remoteProbeEnabled === true;
     const canPair = !m.customConfigId && (m.kind === 'environment' || m.kind === 'paired') &&
       state.snapshot.settings?.remoteProbeEnabled === true;
     const test = machineTests.get(m.id);
@@ -4414,13 +4454,14 @@
       `<button type="button" class="pill-btn" data-${action}="${escHtml(m.id)}">${escHtml(label)}</button>`;
     const actions = card.querySelector('.machine-head-actions');
     const canHide = !m.customConfigId && m.kind !== 'local' && m.kind !== 'custom';
-    const actionKey = JSON.stringify([compact, m.name, m.status, hasCachedMetrics, m.probeMode, m.customConfigId, signed, canPair, canHide, getLang()]);
+    const actionKey = JSON.stringify([compact, m.name, m.status, hasCachedMetrics, m.probeMode, m.customConfigId, signed, canUpgrade, canPair, canHide, getLang()]);
     if (actions.dataset.key !== actionKey) {
       actions.dataset.key = actionKey;
       actions.innerHTML = [
         compact && (m.status !== 'offline' || hasCachedMetrics) && btn('machine-details', machineText('details')),
         m.probeMode === 'http' && btn('view-tokens', t('viewTokensBtn')),
         canTest && btn('machine-test', machineText('test')),
+        canUpgrade && btn('upgrade-peer', t('upgradePeer')),
         canPair && btn('connect-lan', t('lanConnect')),
         m.kind !== 'local' && !signed && btn('bind-machine', t(m.customConfigId || canTest ? 'editProbe' : 'bindProbe')),
         canHide && `<button type="button" class="pill-btn" data-hide-machine="${escHtml(m.id)}"
@@ -5051,6 +5092,9 @@
       syncSelectPillLabel('sourceSelect', 'sourceSelectLabel');
       switchToView('tokens');
       filterChanged();
+    } else if (d.upgradePeer) {
+      if (lan.code || lan.upgrade) return $('lanPairing').scrollIntoView({ block: 'nearest' });
+      if (m.customConfigId) void requestLan({ action: 'upgrade', id: m.customConfigId });
     } else if (d.connectLan) {
       if (lan.code) return $('lanPairing').scrollIntoView({ block: 'nearest' });
       void requestLan({ action: 'find', linkedDeviceId: id });

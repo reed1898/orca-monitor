@@ -377,6 +377,7 @@ export interface MachineCollectorDeps {
   isRemoteProbeEnabled?: () => boolean
   getRemoteTimeoutMs?: () => number
   getLocalActiveAgents?: () => number
+  pairingPaused?: (id: string) => boolean
   signRequest?: (url: string, method: string) => string
   getPersistedMachine?: (id: string) => { cachedAt: number; lastSyncedAt: number; metrics: MachineMetrics } | null
   onMachineSampled?: (id: string, metrics: MachineMetrics, syncedAt: number) => void
@@ -389,6 +390,7 @@ export class MachineCollector {
   private isRemoteProbeEnabled: () => boolean
   private getRemoteTimeoutMs: () => number
   private getLocalActiveAgents: () => number
+  private pairingPaused: MachineCollectorDeps['pairingPaused']
   private signRequest: MachineCollectorDeps['signRequest']
   private getPersistedMachine?: MachineCollectorDeps['getPersistedMachine']
   private onMachineSampled?: MachineCollectorDeps['onMachineSampled']
@@ -418,6 +420,7 @@ export class MachineCollector {
     this.isRemoteProbeEnabled = deps?.isRemoteProbeEnabled ?? (() => false)
     this.getRemoteTimeoutMs = deps?.getRemoteTimeoutMs ?? (() => 4000)
     this.getLocalActiveAgents = deps?.getLocalActiveAgents ?? (() => 0)
+    this.pairingPaused = deps?.pairingPaused
     this.signRequest = deps?.signRequest
     this.getPersistedMachine = deps?.getPersistedMachine
     this.onMachineSampled = deps?.onMachineSampled
@@ -502,6 +505,11 @@ export class MachineCollector {
     if (!this.isRemoteProbeEnabled()) {
       return { ok: false, code: 'disabled', message: 'Remote probes disabled', latencyMs: 0 }
     }
+    if (input.mode === 'http' && input.signed !== true && this.getCustomMachines().some(cfg =>
+      cfg.mode === 'http' && (cfg.signed || this.pairingPaused?.(cfg.id)) &&
+      normalizePeerBaseUrl(cfg.target) === normalizePeerBaseUrl(target))) {
+      return { ok: false, code: 'unauthorized', message: 'Use pairing', latencyMs: 0 }
+    }
     if (input.signed === true) {
       const endpoint = resolvePeerEndpoint(target, '/telemetry')
       const saved = this.getCustomMachines().some(cfg =>
@@ -548,7 +556,24 @@ export class MachineCollector {
   }
 
   private peerAuth(cfg?: CustomMachineConfig): PeerAuth {
-    if (cfg?.mode !== 'http' || cfg.signed !== true) return cfg?.token
+    if (cfg?.mode !== 'http') return undefined
+    if (!cfg.signed && this.pairingPaused) {
+      // A peer object may outlive a settings reload or failed rediscovery.
+      // Resolve credentials at dispatch time, never capture the old Bearer.
+      const { id, target } = cfg
+      return (url, method) => {
+        const current = this.getCustomMachines().find(m => m.id === id)
+        if (!current || current.mode !== 'http' || current.target !== target || this.pairingPaused?.(id)) {
+          throw new PeerRequestError('peer_unauthorized', 'Machine changed or pairing pending')
+        }
+        if (current.signed) {
+          if (!this.signRequest) throw new PeerRequestError('peer_unauthorized', 'LAN identity unavailable')
+          return this.signRequest(url, method)
+        }
+        return current.token ? 'Bearer ' + current.token : ''
+      }
+    }
+    if (!cfg.signed) return cfg.token
     return this.signRequest ?? (() => { throw new PeerRequestError('peer_unauthorized', 'LAN identity unavailable') })
   }
 

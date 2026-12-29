@@ -10,6 +10,7 @@ import { isValidProbeTarget, MachineCollector } from './machine-collector'
 import { OrcaCliRunner } from './orca-paths'
 import { normalizePeerBaseUrl, PeerRequestError, RemotePeerTokenClient } from './peer-client'
 import { RemoteCacheStore } from './remote-cache'
+import { PairUpgrade } from './pair-upgrade'
 import { LanIdentity } from './lan-auth'
 import { LanPairing } from './lan-pairing'
 import './protocol'
@@ -40,6 +41,7 @@ export interface WorkerDepsOverride {
   tokenCollector?: TokenCollector
   machineCollector?: MachineCollector
   avatarLoader?: BotAvatarLoader
+  upgradeRequest?: typeof import('./peer-client').fetchPeerJson
   disablePolling?: boolean
 }
 
@@ -123,6 +125,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     new MachineCollector({
       cliRunner,
       signRequest: identity.sign,
+      pairingPaused: id => upgrade.paused(id),
       getCustomMachines: () => customMachines,
       isRemoteProbeEnabled: () => settings.remoteProbeEnabled,
       getRemoteTimeoutMs: () => settings.remoteProbeTimeoutSec * 1000,
@@ -135,7 +138,43 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   let latestMachines = machineCollector.getCurrentMachines()
 
+  // Both dashboard surfaces share a single writer. Check the immutable array
+  // revision and persisted contents again under the lock before the one set.
+  let configQueue = Promise.resolve()
+  function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const result = configQueue.then(fn)
+    configQueue = result.then(() => {}, () => {})
+    return result
+  }
+
+  function commitRows(before: CustomMachineConfig[], after: CustomMachineConfig[], valid = () => true) {
+    return exclusive(async () => {
+      const saved: unknown = await orca.storage.get(STORAGE_CUSTOM_MACHINES)
+      if (disposed || customMachines !== before || !valid() ||
+          JSON.stringify(saved ?? []) !== JSON.stringify(before)) return false
+      await orca.storage.set(STORAGE_CUSTOM_MACHINES, after as unknown as import('orca/host').JsonValue)
+      customMachines = after
+      return true
+    })
+  }
+
+  const upgrade: PairUpgrade = new PairUpgrade({
+    request: testDepsOverride?.upgradeRequest,
+    identity,
+    name: () => machineCollector.getLocalMachineName(),
+    rows: () => customMachines,
+    enabled: () => !disposed && settings.remoteProbeEnabled,
+    commit: commitRows,
+    refresh: async id => {
+      remoteTokenClient.clearAvatarCache()
+      latestMachines = await machineCollector.sampleAll(true)
+      const row = latestMachines.machines.find(m => m.customConfigId === id)
+      if (!row || row.status !== 'online' || row.isCached) throw new Error('Signed refresh unavailable')
+    }
+  })
+
   const pairing = new LanPairing({
+    upgrade,
     storage: orca.storage,
     identity,
     name: () => machineCollector.getLocalMachineName(),
@@ -177,6 +216,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   let settingsEpoch = 0
   async function loadSettingsAndStorage(): Promise<void> {
     // Revoke old access before awaiting settings, storage or a new bind.
+    upgrade.cancel()
     const epoch = ++settingsEpoch
     wideServer.stopPeer()
     const stale = () => disposed || epoch !== settingsEpoch
@@ -210,19 +250,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!settings.remoteProbeEnabled) pairing.cancel()
     if (!settings.enablePeerTelemetryServer || settings.peerTelemetryPort !== wideServer.getPeerServerPort()) pairing.close()
 
-    try {
+    await exclusive(async () => {
       const saved: unknown = await orca.storage.get(STORAGE_CUSTOM_MACHINES)
       if (stale()) return
-      if (Array.isArray(saved)) {
-        customMachines = saved.filter(
-          (x): x is CustomMachineConfig =>
-            Boolean(x && typeof x === 'object' && typeof (x as CustomMachineConfig).id === 'string')
-        )
-      }
-    } catch {
-      if (stale()) return
-      customMachines = []
-    }
+      customMachines = Array.isArray(saved) ? saved.filter(
+        (x): x is CustomMachineConfig =>
+          Boolean(x && typeof x === 'object' && typeof (x as CustomMachineConfig).id === 'string')
+      ) : []
+    }).catch(() => { if (!stale()) customMachines = [] })
+    if (stale()) return
 
     if (settings.remoteProbeEnabled && customMachines.some(m => m.signed)) {
       await identity.ensure(false).catch(() => orca.log('LAN identity unavailable. Unlock the system keychain and retry.'))
@@ -794,11 +830,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     else if (entry.mode === 'http' && cleanToken) entry.token = cleanToken
 
     const idx = customMachines.findIndex((m) => m.id === id)
+    // A stale edit in another panel must never downgrade a paired record.
+    if (customMachines[idx]?.signed || (bound && input.id && bound.id !== input.id) ||
+        (!signed && entry.mode === 'http' && customMachines.some(m => m.signed &&
+          normalizePeerBaseUrl(m.target) === normalizePeerBaseUrl(cleanTarget)))) throw new Error('Pairing conflict')
     const updated = customMachines.slice()
     if (idx >= 0) updated[idx] = entry
     else updated.push(entry)
-    await orca.storage.set(STORAGE_CUSTOM_MACHINES, updated as unknown as import('orca/host').JsonValue)
-    customMachines = updated
+    if (!await commitRows(customMachines, updated, () => settings.remoteProbeEnabled)) throw new Error('Machine changed')
     remoteTokenClient.clearAvatarCache()
     latestMachines = await machineCollector.sampleAll(true)
     return { ok: true, machine: entry, machines: customMachines.slice() }
@@ -806,8 +845,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   async function deleteCustomMachine(id: string): Promise<{ ok: true; machines: CustomMachineConfig[] }> {
     const removed = customMachines.find((m) => m.id === id)
-    customMachines = customMachines.filter((m) => m.id !== id)
-    await orca.storage.set(STORAGE_CUSTOM_MACHINES, customMachines as unknown as import('orca/host').JsonValue)
+    const updated = customMachines.filter((m) => m.id !== id)
+    if (!await commitRows(customMachines, updated)) throw new Error('Machine changed')
     remoteTokenClient.clearAvatarCache()
     await remoteCache.deleteMachine(`custom:${id}`).catch(() => {})
     if (removed?.linkedDeviceId) {
@@ -1266,6 +1305,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   activeCleanup = async () => {
     disposed = true
+    upgrade.cancel()
     pairing.close()
     pairing.cancel()
     if (pollTimer) {
