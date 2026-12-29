@@ -174,17 +174,26 @@ export default function activate(orca: OrcaWorkerApi): void {
     applyHiddenMachines([...entries.values()])
   }
 
+  let settingsEpoch = 0
   async function loadSettingsAndStorage(): Promise<void> {
+    // Revoke old access before awaiting settings, storage or a new bind.
+    const epoch = ++settingsEpoch
+    wideServer.stopPeer()
+    const stale = () => disposed || epoch !== settingsEpoch
+    let sources: unknown
     try {
       const s = await orca.settings.get()
+      if (stale()) return
+      sources = s.peerAllowedIPv4
       settings = {
         language: ((s.language as UiLanguage) || 'auto'),
         refreshIntervalSec: Math.max(1, Math.min(30, Number(s.refreshIntervalSec) || 2)),
         currency: ((s.currency as CurrencyCode) || 'USD'),
         remoteProbeEnabled: s.remoteProbeEnabled === true,
         remoteProbeTimeoutSec: Math.max(2, Math.min(15, Number(s.remoteProbeTimeoutSec) || 4)),
-        enablePeerTelemetryServer: Boolean(s.enablePeerTelemetryServer),
-        peerTelemetryPort: Math.max(1024, Math.min(65535, Number(s.peerTelemetryPort) || 19680)),
+        enablePeerTelemetryServer: s.enablePeerTelemetryServer === true,
+        peerBindIPv4: typeof s.peerBindIPv4 === 'string' ? s.peerBindIPv4.trim() : '',
+        peerTelemetryPort: typeof s.peerTelemetryPort === 'number' && s.peerTelemetryPort >= 1024 ? s.peerTelemetryPort : -1,
         peerTelemetryToken: settings.peerTelemetryToken,
         peerTelemetryReady: false,
         peerTelemetryError: null
@@ -192,6 +201,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       alerts.configure(s, settings.language)
       orcaCliOverride = typeof s.orcaCliPath === 'string' ? s.orcaCliPath : ''
     } catch {
+      if (stale()) return
       // Fail closed if permissions/settings become unavailable after activation.
       settings.remoteProbeEnabled = false
       settings.enablePeerTelemetryServer = false
@@ -202,6 +212,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
     try {
       const saved: unknown = await orca.storage.get(STORAGE_CUSTOM_MACHINES)
+      if (stale()) return
       if (Array.isArray(saved)) {
         customMachines = saved.filter(
           (x): x is CustomMachineConfig =>
@@ -209,6 +220,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         )
       }
     } catch {
+      if (stale()) return
       customMachines = []
     }
 
@@ -221,16 +233,19 @@ export default function activate(orca: OrcaWorkerApi): void {
         peerToken = crypto.randomBytes(16).toString('hex')
         await orca.storage.set(STORAGE_PEER_TOKEN, peerToken)
       }
+      if (stale()) return
       settings.peerTelemetryToken = peerToken
       await wideServer.syncPeerTelemetryServer(
         settings.enablePeerTelemetryServer,
         settings.peerTelemetryPort,
-        peerToken
+        peerToken, settings.peerBindIPv4, sources
       )
+      if (stale()) return
       settings.peerTelemetryReady = settings.enablePeerTelemetryServer && wideServer.getPeerServerPort() === settings.peerTelemetryPort
       settings.peerTelemetryError = wideServer.getPeerServerError()
     } catch {
-      await wideServer.syncPeerTelemetryServer(false, 0, '')
+      if (stale()) return
+      wideServer.stopPeer()
       settings.peerTelemetryReady = false
       if (settings.enablePeerTelemetryServer) settings.peerTelemetryError = 'Unable to initialize LAN telemetry'
     }
@@ -999,6 +1014,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   const wideServer = new WideDashboardServer({
+    onPeerStopped(error) {
+      pairing.close()
+      settings.peerTelemetryReady = false
+      settings.peerTelemetryError = error
+    },
     pairing,
     getSnapshot: buildSnapshot,
     getTick,

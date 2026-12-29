@@ -390,6 +390,7 @@ export interface MonitorSettingsSnapshot {
   remoteProbeEnabled: boolean
   remoteProbeTimeoutSec: number
   enablePeerTelemetryServer: boolean
+  peerBindIPv4?: string
   peerTelemetryPort: number
   peerTelemetryToken: string | null
   peerTelemetryReady: boolean

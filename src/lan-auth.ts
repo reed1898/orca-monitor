@@ -8,12 +8,8 @@ const KEY = 'lanViewerIdentity'
 const CLOCK_WINDOW = 60_000
 const SIGNATURE = /^Pulse1 ([A-Za-z0-9_-]{59})\.(\d{13})\.([a-f0-9]{32})\.([A-Za-z0-9_-]{86})$/
 
-export function isLanIPv4(address: string): boolean {
-  const octets = address.split('.')
-  return octets.length === 4 && octets.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255) &&
-    (octets[0] === '10' || (octets[0] === '192' && octets[1] === '168') ||
-     (octets[0] === '172' && Number(octets[1]) >= 16 && Number(octets[1]) <= 31))
-}
+export { isLanIPv4 } from './peer-policy'
+import { isPeerIPv4 } from './peer-policy'
 
 export function viewerCode(id: string): string {
   const digest = crypto.createHash('sha256').update(id).digest('hex').slice(0, 12).toUpperCase()
@@ -70,7 +66,7 @@ export class LanVerifier {
 
   verify(req: IncomingMessage, permitted: (id: string) => boolean): string | null {
     const address = req.socket.remoteAddress || ''
-    if (address !== '127.0.0.1' && !isLanIPv4(address)) return null
+    if (address !== '127.0.0.1' && !isPeerIPv4(address)) return null
     const host = req.headers.host
     const auth = req.headers.authorization
     if (!req.method || !req.url || host == null || typeof host !== 'string' || typeof auth !== 'string') return null

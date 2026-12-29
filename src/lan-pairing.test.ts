@@ -24,13 +24,13 @@ function store() {
   return { storage, secrets }
 }
 
-const discovery = { open: async () => {}, close() {} }
+
 
 test('LAN approval, signed data, restart and revocation across real loopback HTTP without exchanging the bearer', async () => {
   const mac = store()
   const pc = store()
   const identifier = new LanIdentity(pc.secrets)
-  const target = 'http://192.168.1.10:20202'
+  const target = 'http://100.64.1.2:20202'
   const binding = 'env:mac'
   let port = 0
   let canProbe = true
@@ -38,7 +38,7 @@ test('LAN approval, signed data, restart and revocation across real loopback HTT
   const share = () => new LanPairing({
     storage: mac.storage, identity: new LanIdentity(mac.secrets), name: () => 'Mac mini',
     port: () => port, canProbe: () => false, candidates: () => [],
-    canSave: () => false, save: async () => {}, discovery
+    canSave: () => false, save: async () => {}
   })
   let host = share()
   const payload = () => ({ sentinel: 'Authorized' })
@@ -47,17 +47,17 @@ test('LAN approval, signed data, restart and revocation across real loopback HTT
     pairing,
     getPeerTelemetry: payload, getPeerTokenSnapshot: payload, getPeerTokenTick: payload, getPeerBotAvatars: payload
   } as unknown as WideServerHandlers
-  const server = new WideDashboardServer(handlers, '127.0.0.1')
+  const server = new WideDashboardServer(handlers)
   try {
     assert.equal((await host.handle({ action: 'open' })).error, 'disabled')
     const bearer = 'manual-credential-stays-on-the-Mac'
-    await server.syncPeerTelemetryServer(true, 0, bearer)
+    await server.syncPeerTelemetryServer(true, 0, bearer, '127.0.0.1', '127.0.0.1')
     port = server.getPeerServerPort()
     const origin = 'http://127.0.0.1:' + port
     const viewer = new LanPairing({
       storage: pc.storage, identity: identifier, name: () => 'PC',
       port: () => 0, canProbe: () => canProbe,
-      candidates: () => [{ name: 'Orca Mac', target: 'http://192.168.1.10:19680', linkedDeviceId: binding }],
+      candidates: () => [{ name: 'Orca Mac', target: 'http://100.64.1.2:19680', linkedDeviceId: binding }],
       canSave: () => saves.length === 0, save: async peer => { saves.push(peer) },
       find: async () => [{ name: 'Mac mini', target }],
       request: (url, auth, timeout, method) => {
@@ -116,10 +116,20 @@ test('LAN approval, signed data, restart and revocation across real loopback HTT
       assert.equal(result.sentinel, 'Authorized')
     }
     const proof = restored.sign(data, 'GET')
-    const send = async (url: string) => (await fetch(url, { headers: { authorization: proof } })).status
+    const send = async (url: string) => (await fetch(url, { headers: { authorization: proof, connection: 'close' } })).status
     assert.equal(await send(origin + '/tokens'), 401)
     assert.equal(await send(data), 200)
     assert.equal(await send(data), 401)
+    // Keep the valid viewer identity, change only the server source policy.
+    await server.syncPeerTelemetryServer(true, 0, bearer, '127.0.0.1', '100.64.1.3')
+    for (const [method, path] of [['GET', '/tokens'], ['POST', '/pair?name=test'], ['GET', '/pair/status'], ['POST', '/pair/cancel']]) {
+      const url = 'http://127.0.0.1:' + server.getPeerServerPort() + path
+      const response = await fetch(url, { method, headers: {
+        authorization: restored.sign(url, method), 'X-Forwarded-For': '100.64.1.3', connection: 'close'
+      } })
+      assert.equal(response.status, 403)
+    }
+    await server.syncPeerTelemetryServer(true, port, bearer, '127.0.0.1', '127.0.0.1')
     await host.handle({ action: 'revoke', id })
     await assert.rejects(() => fetchPeerJson(data, restored.sign, 2000), /Unauthorized/)
     assert.equal((await fetchPeerJson<{ sentinel: string }>(data, bearer, 2000)).sentinel, 'Authorized')

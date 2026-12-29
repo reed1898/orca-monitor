@@ -264,10 +264,10 @@ Codex 扫描最近 200 个文件。超过 1 MiB 的单行会跳过至下一换�
 
 ```bash
 # 1. 查看插件声明的权限并获取授权指纹
-orca plugin install reed1898/orca-monitor@v1.8.2 --json
+orca plugin install reed1898/orca-monitor@v1.8.3 --json
 
 # 2. 确认权限后，使用返回的 --approve 指纹完成安装
-orca plugin install reed1898/orca-monitor@v1.8.2 --approve <fingerprint> --json
+orca plugin install reed1898/orca-monitor@v1.8.3 --approve <fingerprint> --json
 ```
 
 后续一键更新到最新 Tag 版本：
@@ -306,12 +306,12 @@ orca plugin install . --approve <fingerprint> --json
 4. **跨平台局域网节点（机器监控 + 远程 Token 看板，如 Windows 看 Mac Mini）**：
    - **SSH 模式**（Linux / macOS）：填写 SSH 别名或 `user@host`，实时采集 CPU / 内存 / 网络 / 磁盘。
    - **LAN Telemetry HTTP 模式**（Windows ↔ macOS ↔ Linux 双向支持）：
-     1. 在被查看的机器（如 **Mac Mini**）的「设置 → 插件 → Pulse Monitor for Orca」中开启 **Expose LAN Telemetry & Token Endpoint**。
-     2. 两端都安装支持局域网配对的版本后，在 Mac 的「机器」页点击 **允许配对**。在两分钟内，到已开启远程探测的 Windows 上点击 Mac 卡片的 **连接 LAN**，或点击 **发现局域网**，选中 Mac 并点击 **配对连接**。
+     1. 两端先关闭共享，再更新至 v1.8.3。共享端在插件设置中填入本机确切的 `peerBindIPv4`，在 `peerAllowedIPv4` 仅填查看端一个 IPv4，核对 `peerTelemetryPort`（1024–65535，默认 19680），最后打开 `enablePeerTelemetryServer`。查看端只需开启 `remoteProbeEnabled`。
+     2. 核对共享端「机器」页显示的地址，点击「允许配对」。两分钟内在查看端「添加机器 → LAN Telemetry HTTP」输入该地址并点击「配对连接」。
      3. 核对两台电脑上的验证码。相同时在 Mac 上点 **允许**，Windows 自动保存连接。地址不变时，重启后也无需再配对。可在 Mac 的「已授权设备」中单独撤销。
      4. 随后即可在 Token 看板顶部切换为 **Mac Mini**（或在机器卡片上点击 **查看 Token**），实时查看 Mac Mini 的全部 Bot（含真实头像）、项目、模型、趋势曲线、热力图与实时 `tok/s`，并支持导出远程机器的 CSV。
 
-发现功能使用私有 IPv4 网络上的 UDP 组播（端口 19681），并参考 Orca 已保存的直连地址。若网络拦截组播，可在「添加机器 → LAN Telemetry HTTP」填入共享端地址并点击「配对连接」。旧版仍可使用「复制地址」和「复制 Token」手动连接。
+共享端不响应组播发现。查看端仍可手动搜索旧设备。地址支持 RFC 1918 私网和 100.64.0.0/10，共享策略还支持 127.0.0.1 本机测试。缺少地址、格式错误、端口冲突或绑定地址消失都会停止共享。每次请求和每秒复查本机地址，恢复后请核对地址再重新开启。回退前关闭共享，旧版本没有来源限制，回退后保持关闭。
 
 **Windows 能连上 Mac，机器页却没有 Mac？** 在 Windows 上运行 `orca environment list`。如果能看到 Mac，请确认已开启 **Probe Remote Machines**，在 **Custom Orca CLI Path** 中指定 Orca 安装目录下的 `resources\bin\orca.exe`，再点「立即探测」。安装目录根部的 `Orca.exe` 用于启动桌面应用。
 
@@ -349,6 +349,8 @@ orca plugin install . --approve <fingerprint> --json
 | `remoteProbeTimeoutSec` | `4` | 单台远程机器探测超时时间（2–15 秒）。 |
 | `orcaCliPath` | `""` | 可选自定义 `orca` CLI 路径，留空自动检测。 |
 | `enablePeerTelemetryServer` | `false` | 允许已授权的查看端或持有 Bearer Token 的设备读取本机指标和 Token 看板。 |
+| `peerBindIPv4` | `""` | 共享端精确本机 IPv4。 |
+| `peerAllowedIPv4` | `""` | 查看端精确 IPv4，以逗号分隔。禁用通配符及 CIDR。 |
 | `peerTelemetryPort` | `19680` | 开启局域网探针端点时监听的 TCP 端口。 |
 
 ### 预算与异常提醒
@@ -382,7 +384,7 @@ Pulse Monitor 在本地统计用量和资源指标，不向第三方发送分析
 - **系统命令**。插件使用 `orca` 获取诊断信息和发现设备，必要时通过 `sqlite3` 只读查询数据库。根据系统平台，可能调用 `vm_stat`、`sysctl`、`netstat`、`df`、`iostat` 采集资源指标。Linux 还会读取 `/proc/meminfo` 和 `/proc/net/dev`。macOS 上可能使用 `sips` 生成头像临时缩略图，读取后删除。
 - **远程监控**。只有开启远程探测后，插件才会调用 `ssh` 或 `wsl` 采集系统指标、查询远程 Orca 环境或连接已配置的 HTTP 节点。接收端和面板只允许 Base64 内嵌的 PNG、JPEG 或 WebP 头像，面板不会加载远端提供的图片网址。
 - **全宽大屏**。服务仅监听 `127.0.0.1` 的随机端口，页面、API 和实时事件流均需校验随机会话令牌。
-- **局域网共享**。默认关闭。仅在配对窗口内，插件才响应发现请求，返回设备名、端口及本次发现的随机标识。查看端使用自己的 Ed25519 密钥签名请求，需在共享端明确批准才能读取数据。手动连接仍支持原有 128 位 Bearer 令牌，撤销某台设备的配对授权不会使该令牌失效。
+- **局域网共享**。默认关闭。所有共享及配对请求均先核对套接字地址，忽略转发头。名单外的来源可能建立 TCP 连接，但 HTTP 请求会被拒绝。若要阻断连接本身，请另设网络访问策略。查看端使用自己的 Ed25519 密钥签名请求，需在共享端明确批准才能读取数据。手动连接仍支持原有 128 位 Bearer 令牌，撤销某台设备的配对授权不会使该令牌失效。
 
 局域网接口使用未加密的 HTTP。请只在可信网络共享，并妥善保管令牌。获准访问的查看端可以读取机器指标、Bot、头像、项目路径、模型、所选日期的会话 ID 与工具名称。会话明细不包含消息正文、工具参数或输出。预算和提醒阈值留在本机。
 

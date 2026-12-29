@@ -1449,8 +1449,8 @@
     lanDeny: ['Deny', '拒绝', '拒絕', '拒否', '거부', 'Ablehnen', 'Refuser', 'Rechazar'],
     lanViewers: ['Authorized viewers', '已授权设备', '已授權裝置', '許可済みの端末', '허용한 기기', 'Autorisierte Geräte', 'Appareils autorisés', 'Equipos autorizados'],
     lanRevoke: ['Revoke', '撤销授权', '撤銷授權', '許可を取り消す', '권한 취소', 'Zugriff entziehen', 'Révoquer', 'Revocar'],
-    lanHostHint: ['On the viewing computer, select “Find on LAN” within two minutes.', '请在两分钟内到查看端点击「发现局域网」。', '請在兩分鐘內至檢視端點選「搜尋區域網路」。', '2 分以内に閲覧側の端末で「LAN を検索」を選択してください。', '2분 안에 확인할 기기에서 ‘LAN 검색’을 누르세요.', 'Am anderen Gerät innerhalb von zwei Minuten „Im LAN suchen“ wählen.', 'Sur l’autre ordinateur, cliquez sur « Chercher sur le réseau » dans les deux minutes.', 'En el otro equipo, pulsa «Buscar en la red» antes de dos minutos.'],
-    lanNoPeers: ['No devices found. Enable LAN telemetry and select “Allow pairing” on the other computer, then try again.', '未发现设备。请在对端开启 LAN 探针并点击「允许配对」，再试一次。', '找不到裝置。請在對端啟用 LAN 探針並點選「允許配對」後再試。', '端末が見つかりません。相手側で LAN 計測を有効にし、「ペアリングを許可」を選んでから再検索してください。', '기기를 찾지 못했습니다. 상대 기기에서 LAN 수집을 켜고 ‘페어링 허용’을 누른 뒤 다시 검색하세요.', 'Keine Geräte gefunden. Am Ziel LAN-Telemetrie aktivieren und „Kopplung erlauben“ wählen. Dann erneut suchen.', 'Aucun appareil trouvé. Activez la télémétrie LAN sur l’autre ordinateur, cliquez sur « Autoriser le jumelage » et réessayez.', 'No se encontraron equipos. Activa la telemetría LAN en el otro equipo, pulsa «Permitir vinculación» y vuelve a buscar.'],
+    lanHostHint: ['Enter this address on the viewer and pair within two minutes.', '请在两分钟内到查看端手动输入此地址并配对。', '請在兩分鐘內於檢視端輸入此位址並配對。', '2 分以内に閲覧端末でこのアドレスを入力し、ペアリングしてください。', '2분 안에 확인할 기기에 이 주소를 입력하고 페어링하세요.', 'Diese Adresse am anderen Gerät eingeben und binnen zwei Minuten koppeln.', 'Saisissez cette adresse sur l’autre appareil et jumelez-le dans les deux minutes.', 'Introduce esta dirección en el visor y vincúlalo en dos minutos.'],
+    lanNoPeers: ['No devices found. Add the sharing address manually.', '未发现设备，请手动添加共享端地址。', '找不到裝置，請手動新增分享端位址。', '端末が見つかりません。共有アドレスを手動で追加してください。', '기기가 없습니다. 공유 주소를 직접 추가하세요.', 'Keine Geräte gefunden. Adresse manuell hinzufügen.', 'Aucun appareil trouvé. Ajoutez l’adresse manuellement.', 'No hay dispositivos. Añade la dirección manualmente.'],
     lanCompare: ['Compare this code on both screens. If it matches, select “Allow” on the sharing computer.', '请核对两端的验证码。确认一致后，在共享端点击「允许」。', '請核對兩端的驗證碼。確認一致後，在分享端點選「允許」。', '双方のコードが一致したら、共有側で「許可」を選択してください。', '두 화면의 코드가 같으면 공유 기기에서 ‘허용’을 누르세요.', 'Codes auf beiden Geräten vergleichen. Bei Übereinstimmung auf dem freigebenden Gerät „Erlauben“ wählen.', 'Comparez les codes. S’ils correspondent, cliquez sur « Autoriser » sur l’ordinateur qui partage ses données.', 'Compara ambos códigos. Si coinciden, pulsa «Permitir» en el equipo que comparte los datos.'],
     lanConsent: ['Allow access to machine metrics and the Token dashboard only if both codes match.', '仅在两端验证码一致时，允许该设备查看本机指标和 Token 看板。', '僅在兩端驗證碼一致時，允許該裝置檢視本機指標與 Token 看板。', '両端のコードが一致した場合のみ、この端末の指標とトークンダッシュボードへのアクセスを許可してください。', '두 코드가 일치할 때만 이 기기의 지표와 토큰 대시보드 조회를 허용하세요.', 'Zugriff auf Systemdaten und Token-Dashboard nur bei übereinstimmenden Codes erlauben.', 'Autorisez l’accès aux mesures et au tableau de bord des jetons uniquement si les codes correspondent.', 'Permite el acceso a las métricas y al panel de tokens solo si ambos códigos coinciden.'],
     lanExpired: ['Pairing timed out. Start again.', '配对已超时，请重新发起。', '配對逾時，請重試。', '時間切れです。もう一度ペアリングしてください。', '페어링 시간이 만료되었습니다. 다시 시도하세요.', 'Kopplung abgelaufen. Erneut versuchen.', 'Délai de jumelage dépassé. Réessayez.', 'La vinculación caducó. Inténtalo de nuevo.'],
@@ -4021,7 +4021,7 @@
     return { m, priority, last, stale, hot };
   }
 
-  function renderPeerBanner(settings, local) {
+  function renderPeerBanner(settings) {
     const banner = $('peerEndpointBanner');
     const enabled = settings?.enablePeerTelemetryServer;
     banner.classList.toggle('is-hidden', !enabled);
@@ -4035,8 +4035,8 @@
       banner.textContent = [machineText('bindError'), settings.peerTelemetryError].filter(Boolean).join(' · ');
       return;
     }
-    const ip = local?.ipAddress;
-    if (!ip || ip.startsWith('127.') || ip === '0.0.0.0' || ip === '::1') {
+    const ip = settings.peerBindIPv4;
+    if (!ip || ip === '0.0.0.0' || ip === '::1') {
       banner.classList.add('has-error');
       banner.textContent = machineText('noLanAddress');
       return;
@@ -4286,7 +4286,7 @@
     $('fleetMemSub').textContent = full ? `${fmtBytes(f.usedMemBytes)} / ${fmtBytes(f.totalMemBytes)}` : '—';
     $('fleetNet').textContent = full ? `↓ ${fmtBytesRate(f.totalNetRxBps)}` : '—';
     $('fleetNetSub').textContent = full ? `↑ ${fmtBytesRate(f.totalNetTxBps)}` : '—';
-    renderPeerBanner(snap.settings, machines.find((m) => m.kind === 'local'));
+    renderPeerBanner(snap.settings);
     renderHiddenMachines(snap.hiddenMachines || []);
     syncLanPairing();
 

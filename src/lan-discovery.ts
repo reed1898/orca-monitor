@@ -29,63 +29,6 @@ function closeSocket(socket: Socket): void {
   try { socket.close() } catch { /* Already closed or bind failed. */ }
 }
 
-/** Listen only during the sharing machine's explicit pairing window. */
-export class LanDiscovery {
-  private socket: Socket | null = null
-
-  constructor(private net = network) {}
-
-  async open(name: string, port: number): Promise<void> {
-    this.close()
-    if (!validPort(port)) throw new Error('Invalid LAN telemetry port')
-    const addresses = this.net.addresses()
-    if (!addresses.length) throw new Error('No private LAN interface')
-    const socket = this.net.createSocket({ type: 'udp4', reuseAddr: true })
-    this.socket = socket
-    const displayName = label(name) || 'Pulse Monitor'
-    let budget = 0
-    let refill = 0
-    socket.on('message', (packet, sender) => {
-      if (this.socket !== socket || packet.length !== QUERY.length + 32 ||
-          !isLanIPv4(sender.address) || addresses.includes(sender.address) || !validPort(sender.port)) return
-      const text = packet.toString('utf8')
-      const nonce = text.slice(QUERY.length)
-      if (!text.startsWith(QUERY) || !/^[0-9a-f]{32}$/.test(nonce)) return
-      const now = Date.now()
-      if (now >= refill) { budget = 16; refill = now + 1000 }
-      if (budget <= 0) return
-      budget--
-      const reply = JSON.stringify({ nonce, name: displayName, port })
-      socket.send(reply, sender.port, sender.address, () => {})
-    })
-    await new Promise<void>((resolve, reject) => {
-      const fail = (error: Error) => {
-        if (this.socket === socket) this.close()
-        reject(error)
-      }
-      socket.on('error', fail)
-      socket.bind(PORT, '0.0.0.0', () => {
-        if (this.socket !== socket) return reject(new Error('Discovery cancelled'))
-        let joined = false
-        for (const address of addresses) {
-          try {
-            socket.addMembership(GROUP, address)
-            joined = true
-          } catch { /* Other interfaces may still support multicast. */ }
-        }
-        if (!joined) return fail(new Error('LAN multicast unavailable'))
-        try { socket.setTTL(1) } catch (error) { return fail(error as Error) }
-        resolve()
-      })
-    })
-  }
-
-  close(): void {
-    if (this.socket) closeSocket(this.socket)
-    this.socket = null
-  }
-}
-
 /** One short search on the viewer. No periodic traffic or subnet scans. */
 export async function findLanPeers(net = network): Promise<Array<{ name: string; target: string }>> {
   const addresses = net.addresses()

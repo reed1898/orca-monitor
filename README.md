@@ -264,10 +264,10 @@ Requires **Orca v1.4.291+** with plugins enabled (*Settings → Plugins → Turn
 
 ```bash
 # 1. Inspect the plugin's requested permissions and get the approval fingerprint
-orca plugin install reed1898/orca-monitor@v1.8.2 --json
+orca plugin install reed1898/orca-monitor@v1.8.3 --json
 
 # 2. Review the printed capabilities, then re-run with the returned --approve fingerprint
-orca plugin install reed1898/orca-monitor@v1.8.2 --approve <fingerprint> --json
+orca plugin install reed1898/orca-monitor@v1.8.3 --approve <fingerprint> --json
 ```
 
 To update to the latest tagged release later:
@@ -306,12 +306,12 @@ Choose **Hide** on an automatically discovered machine with no saved probe to st
 4. **Paired Orca Devices & Cross-Platform LAN Peers (Hardware + Token Dashboard)** — paired devices from `orca-devices.json` appear automatically. Click **Bind Probe** (or **+ Add Remote LAN Machine…** in the Token Dashboard machine switcher) to connect:
    - **SSH Mode** (Linux / macOS): enter an SSH config alias or `user@host` for CPU / RAM / Network / Disk.
    - **LAN Telemetry & Token HTTP Mode** (Windows ↔ macOS ↔ Linux):
-     1. On the remote host (e.g. **Mac Mini**), enable **Expose LAN Telemetry & Token Endpoint** in *Settings → Plugins → Pulse Monitor for Orca*.
-     2. With a pairing-capable build on both devices, choose **Allow pairing** in **Machines** on the Mac. Within two minutes, choose **Connect via LAN** on the Mac card in Windows or use **Find on LAN**. Select the Mac and click **Pair**.
+     1. Turn sharing off before updating both devices to v1.8.3. On the host set `peerBindIPv4` to its exact local IPv4 and `peerAllowedIPv4` to the viewer’s single IPv4. Check `peerTelemetryPort` (1024–65535, default 19680), then enable `enablePeerTelemetryServer`. On the viewer enable only `remoteProbeEnabled`.
+     2. Check the address in Machines on the host and choose **Allow pairing**. Within two minutes enter that address on the viewer under **Add Machine → LAN Telemetry HTTP** and click **Pair**.
      3. Compare the codes on both screens. If they match, click **Allow** on the Mac. Windows saves the connection and reconnects at the same address after a restart. To remove a viewer, choose **Revoke** under **Authorized viewers** on the Mac.
      4. Switch to that machine from the **Token Dashboard machine selector** (or click **View Tokens** on its machine card) to browse its bots, real avatars, projects, models, trends, heatmap, and live `tok/s` in real time — and export its CSV!
 
-Discovery uses multicast on private IPv4 networks (UDP port 19681) and direct addresses already saved by Orca. If multicast is blocked, enter the sharing computer's address under **Add Machine → LAN Telemetry HTTP** and click **Pair**. For older builds, use **Copy URL** and **Copy Token** to connect manually.
+Hosts do not respond to multicast discovery. Viewers can still search manually for older devices. Use RFC 1918 or 100.64.0.0/10 addresses. Sharing also accepts 127.0.0.1 for local tests. Missing or malformed addresses, port conflicts and loss of the bound address stop sharing. The host checks address assignment every second and on each request. Verify the settings before re-enabling. Disable sharing before downgrading and leave it off on older releases without source controls.
 
 **Windows connects to a Mac but the Mac is missing from Machines?** Run `orca environment list` on Windows. If the Mac is listed, check **Probe Remote Machines**, set **Custom Orca CLI Path** to `resources\bin\orca.exe` inside the Orca installation folder, then click **Probe Now**. The top-level `Orca.exe` launches the desktop app.
 
@@ -349,6 +349,8 @@ You can also override the language manually anytime in **Settings → Plugins �
 | `remoteProbeTimeoutSec` | `4` | Per-machine timeout (`2–15` seconds) for remote telemetry probes. |
 | `orcaCliPath` | `""` | Optional custom path to the `orca` CLI executable (leave empty for auto-detection). |
 | `enablePeerTelemetryServer` | `false` | Share machine metrics and the Token dashboard with approved viewers or devices using the Bearer token. |
+| `peerBindIPv4` | `""` | Exact local IPv4 for sharing. |
+| `peerAllowedIPv4` | `""` | Comma-separated exact viewer IPv4 addresses. No wildcards or CIDRs. |
 | `peerTelemetryPort` | `19680` | TCP port used when `enablePeerTelemetryServer` is enabled. |
 
 ### Budgets and alerts
@@ -382,7 +384,7 @@ Pulse Monitor collects usage and resource metrics locally. It does not send anal
 - **System commands.** Depending on the platform, the worker may run `orca` for diagnostics and discovery, `sqlite3` as a read-only fallback, and `vm_stat`, `sysctl`, `netstat`, `df` and `iostat` for resource metrics. Linux also uses `/proc/meminfo` and `/proc/net/dev`. On macOS, `sips` may create a temporary avatar thumbnail that the worker removes after reading.
 - **Remote monitoring.** Only after opt-in can the worker run `ssh` or `wsl` for system metrics, query remote Orca environments, or contact configured HTTP peers. The peer client and panel accept only inline Base64 PNG, JPEG and WebP avatars. The panel never loads a peer-supplied image URL.
 - **Wide dashboard.** The server listens on a random port at `127.0.0.1`. The page, API and live event stream require a random session token.
-- **LAN sharing.** Sharing is off by default. The host answers discovery requests only during pairing, returning its name, port and the search nonce. Viewers sign requests with their own Ed25519 keys and need explicit approval on the host to read data. Manual connections still accept the original 128-bit Bearer token. Revoking a viewer does not invalidate that token.
+- **LAN sharing.** Sharing is off by default. The host checks socket addresses before authenticating data and pairing requests and ignores forwarded headers. Unlisted clients may complete a TCP handshake but receive HTTP 403. Use separate network controls to block connections. Viewers sign requests with their own Ed25519 keys and need explicit approval on the host to read data. Manual connections still accept the original 128-bit Bearer token. Revoking a viewer does not invalidate that token.
 
 The LAN endpoint uses unencrypted HTTP. Share it only on a trusted network and keep its token private. An authorized viewer can read machine metrics, bots, avatars, project paths, models, session IDs and tool names for a selected day. Session details exclude message text, tool arguments and results. Budgets and alert thresholds stay local.
 

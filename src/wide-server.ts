@@ -1,6 +1,7 @@
 // On-demand loopback Wide Dashboard server + optional opt-in LAN Peer Telemetry endpoint.
 // Loopback Wide Server binds strictly to 127.0.0.1 with an ephemeral port and random session token.
 
+import { assignedIPv4, peerPolicy } from './peer-policy'
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import * as http from 'node:http'
@@ -19,6 +20,7 @@ import type {
 } from './types'
 
 export interface WideServerHandlers {
+  onPeerStopped?(error: string | null): void
   pairing?: Pick<LanPairing, 'handle' | 'authorize'>
   getSnapshot(opts: DashboardQuery): Promise<DashboardSnapshot>
   getTick(opts: DashboardQuery): Promise<LiveTickPayload>
@@ -85,10 +87,10 @@ export class WideDashboardServer {
   private peerPort = 0
   private peerError: string | null = null
 
-  private peerAddress: string
+  private peerEpoch = 0
+  private peerWatch?: ReturnType<typeof setInterval>
 
-  constructor(handlers: WideServerHandlers, peerAddress = '0.0.0.0') {
-    this.peerAddress = peerAddress
+  constructor(handlers: WideServerHandlers, private assigned = assignedIPv4) {
     this.handlers = handlers
     this.srcDir = path.dirname(fileURLToPath(import.meta.url))
   }
@@ -147,37 +149,65 @@ export class WideDashboardServer {
     }
   }
 
-  async syncPeerTelemetryServer(enabled: boolean, port: number, token: string): Promise<void> {
-    this.peerError = null
-    if (!enabled) {
-      if (this.peerServer) {
-        await new Promise<void>((resolve) => this.peerServer?.close(() => resolve()))
-        this.peerServer = null
-        this.peerPort = 0
-      }
-      return
-    }
-    if (this.peerServer && this.peerPort === port) return
-    if (this.peerServer) {
-      await new Promise<void>((resolve) => this.peerServer?.close(() => resolve()))
-      this.peerServer = null
-      this.peerPort = 0
-    }
+  stopPeer(error: string | null = null): void {
+    this.peerEpoch++
+    clearInterval(this.peerWatch)
+    const old = this.peerServer
+    this.peerServer = null
+    this.peerPort = 0
+    this.peerError = error
+    old?.close()
+    old?.closeAllConnections()
+    this.handlers.onPeerStopped?.(error)
+  }
 
+  async syncPeerTelemetryServer(
+    enabled: boolean, port: number, token: string, bind?: unknown, sources?: unknown
+  ): Promise<void> {
+    this.stopPeer()
+    if (!enabled) return
+    const policy = peerPolicy(bind, sources)
+    const ephemeral = port === 0 && policy?.address === '127.0.0.1'
+    if (!policy || !token || (!ephemeral && (!Number.isInteger(port) || port < 1024 || port > 65535))) {
+      return this.stopPeer('Set an exact local IPv4, allowed viewer IPv4 addresses and a valid port')
+    }
+    const epoch = this.peerEpoch
+    const available = () => {
+      if (epoch !== this.peerEpoch) return false
+      if (this.assigned(policy.address)) return true
+      this.stopPeer('Peer IPv4 is no longer assigned')
+      return false
+    }
+    if (!available()) return
     const server = http.createServer((req, res) => {
+      if (!available() || !policy.accepts(req.socket.localAddress, req.socket.remoteAddress)) {
+        res.writeHead(403, { Connection: 'close' })
+        res.end()
+        return
+      }
       void this.handlePeerRequest(req, res, token)
     })
 
     try {
       await new Promise<void>((resolve, reject) => {
-        server.on('error', reject)
-        server.listen(port, this.peerAddress, () => resolve())
+        server.on('error', err => {
+          if (epoch === this.peerEpoch) this.stopPeer(err.message)
+          reject(err)
+        })
+        server.listen(port, policy.address, resolve)
       })
       const addr = server.address()
+      if (!available() || !addr || typeof addr === 'string' || addr.address !== policy.address) {
+        server.close()
+        server.closeAllConnections()
+        if (epoch === this.peerEpoch) this.stopPeer('Peer bind mismatch')
+        return
+      }
       this.peerServer = server
-      this.peerPort = addr && typeof addr === 'object' ? addr.port : port
+      this.peerPort = addr.port
+      this.peerWatch = setInterval(available, 1000)
     } catch (error) {
-      this.peerError = error instanceof Error ? error.message : String(error)
+      if (epoch === this.peerEpoch) this.stopPeer(error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -266,6 +296,7 @@ export class WideDashboardServer {
   }
 
   async close(): Promise<void> {
+    this.stopPeer()
     for (const res of this.sseClients) {
       try {
         res.end()
@@ -279,11 +310,6 @@ export class WideDashboardServer {
       await new Promise<void>((resolve) => this.server?.close(() => resolve()))
       this.server = null
       this.port = 0
-    }
-    if (this.peerServer) {
-      await new Promise<void>((resolve) => this.peerServer?.close(() => resolve()))
-      this.peerServer = null
-      this.peerPort = 0
     }
   }
 

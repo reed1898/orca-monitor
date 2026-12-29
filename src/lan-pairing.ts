@@ -2,8 +2,9 @@
 // requests are available on the LAN listener. Decisions are local panel RPCs.
 import type { StorageApi } from 'orca/host'
 import type { IncomingMessage } from 'node:http'
-import { isLanIPv4, LanIdentity, LanVerifier, viewerCode } from './lan-auth'
-import { findLanPeers, LanDiscovery } from './lan-discovery'
+import { isPeerIPv4 } from './peer-policy'
+import { LanIdentity, LanVerifier, viewerCode } from './lan-auth'
+import { findLanPeers } from './lan-discovery'
 import { fetchPeerJson } from './peer-client'
 import type { LanCandidate, LanPairingRequest, LanPairingState, LanViewer } from './types'
 
@@ -21,7 +22,6 @@ interface PairingOptions {
   candidates(): LanCandidate[]
   canSave(peer: LanCandidate): boolean
   save(peer: LanCandidate): Promise<void>
-  discovery?: Pick<LanDiscovery, 'open' | 'close'>
   find?: () => Promise<LanCandidate[]>
   request?: typeof fetchPeerJson
 }
@@ -29,7 +29,7 @@ interface PairingOptions {
 function lanOrigin(target: string): string | null {
   try {
     const url = new URL(target.includes('://') ? target : 'http://' + target)
-    if (url.protocol !== 'http:' || !isLanIPv4(url.hostname) || Number(url.port || 80) < 1024 ||
+    if (url.protocol !== 'http:' || !isPeerIPv4(url.hostname) || Number(url.port || 80) < 1024 ||
         url.username || url.password || url.search || url.hash || !/^\/(telemetry\/?)?$/.test(url.pathname)) return null
     return url.origin
   } catch {
@@ -38,7 +38,6 @@ function lanOrigin(target: string): string | null {
 }
 
 export class LanPairing {
-  private discovery: Pick<LanDiscovery, 'open' | 'close'>
   private verifier = new LanVerifier()
   private pending = new Map<string, LanViewer>()
   private approved = new Map<string, LanViewer>()
@@ -48,7 +47,6 @@ export class LanPairing {
   private writing = false
 
   constructor(private opts: PairingOptions) {
-    this.discovery = opts.discovery ?? new LanDiscovery()
   }
 
   async restore(): Promise<void> {
@@ -66,7 +64,6 @@ export class LanPairing {
   close(): void {
     clearTimeout(this.timer)
     this.openUntil = 0
-    this.discovery.close()
     this.pending.clear()
   }
 
@@ -115,13 +112,8 @@ export class LanPairing {
         this.close()
         this.openUntil = Date.now() + WINDOW
         this.timer = setTimeout(() => this.close(), WINDOW)
-        try {
-          await this.discovery.open(this.opts.name(), port)
-          return this.state()
-        } catch {
-          // A paired server's direct address still works if multicast is blocked.
-          return this.state({ error: 'discovery' })
-        }
+        // Direct pairing only. Never start a second, wildcard UDP listener.
+        return this.state()
       }
       case 'close': this.close(); return this.state()
       case 'deny':

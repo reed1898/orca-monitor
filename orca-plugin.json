@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pulse-monitor",
   "name": "Pulse Monitor for Orca",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "Track token usage, estimated costs and live output speed by bot, project or model. Inspect sessions, set budget alerts and monitor CPU, memory, network and disk across machines.",
   "icon": "assets/icon.png",
   "cover": {
@@ -161,6 +161,20 @@
         "description": "Share machine metrics and the live Token Dashboard on your trusted LAN with approved viewers or a Bearer Token. Open pairing in Machines to approve a new viewer.",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "peerBindIPv4",
+        "title": "Peer sharing · local IPv4",
+        "description": "Required exact local IPv4 address on a private LAN, shared address network or loopback. No wildcard. Set before enabling sharing.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "peerAllowedIPv4",
+        "title": "Peer sharing · allowed viewer IPv4 addresses",
+        "description": "Required comma-separated exact source IPv4 addresses. For one viewer enter only its address. Authentication is still required. No CIDR or wildcard.",
+        "type": "string",
+        "default": ""
       },
       {
         "key": "peerTelemetryPort",

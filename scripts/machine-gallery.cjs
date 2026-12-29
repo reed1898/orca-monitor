@@ -128,7 +128,7 @@ module.exports = async ({ page, capture, theme, lang }) => {
   await page.evaluate(() => {
     Object.assign(window.demo.settings, {
       enablePeerTelemetryServer: true, peerTelemetryReady: true,
-      peerTelemetryPort: 19680, peerTelemetryToken: 'demo-placeholder', peerTelemetryError: null
+      peerBindIPv4:'100.64.1.2', peerTelemetryPort: 19680, peerTelemetryToken: 'demo-placeholder', peerTelemetryError: null
     })
   })
   await refresh()

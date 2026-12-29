@@ -498,10 +498,10 @@ test('remote LAN peer serves authenticated /telemetry, /tokens, /tokens/tick, /a
         large: 'data:image/png;base64,' + 'A'.repeat(87384),
         empty: 'data:image/png;base64,'
       } })
-    }, '127.0.0.1')
+    })
 
     // Bind ephemeral port on peer server
-    await peerServer.syncPeerTelemetryServer(true, 0, peerToken)
+    await peerServer.syncPeerTelemetryServer(true, 0, peerToken, '127.0.0.1', '127.0.0.1')
     const peerPort = peerServer.getPeerServerPort()
     assert.ok(peerPort > 0, 'Expected peer telemetry server to listen on an ephemeral port')
 
@@ -525,8 +525,8 @@ test('remote LAN peer serves authenticated /telemetry, /tokens, /tokens/tick, /a
     await rpc('monitor.setPreferences', { theme: 'light', machineIssuesFirst: true, nested: { ignore: true } })
     assert.deepEqual((await rpc('monitor.getPreferences', {})).output, { theme: 'light', machineIssuesFirst: true })
     assert.deepEqual((await rpc('monitor.setMachineHidden', { id: 'env:mac', hidden: false })).output, { ok: true })
-    const blocked = new WideDashboardServer({} as import('./wide-server').WideServerHandlers, '127.0.0.1')
-    await blocked.syncPeerTelemetryServer(true, peerPort, peerToken)
+    const blocked = new WideDashboardServer({} as import('./wide-server').WideServerHandlers)
+    await blocked.syncPeerTelemetryServer(true, peerPort, peerToken, '127.0.0.1', '127.0.0.1')
     assert.equal(blocked.getPeerServerPort(), 0)
     assert.ok(blocked.getPeerServerError())
     await blocked.close()

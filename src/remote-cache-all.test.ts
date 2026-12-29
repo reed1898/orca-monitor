@@ -680,10 +680,9 @@ test('worker serves cached remote snapshots when peer goes offline, never wipes 
             }
           },
           getPeerBotAvatars: async () => ({ avatars: { 'bot-peer': avatarUri } })
-        },
-        '127.0.0.1'
+        }
       )
-      await srv.syncPeerTelemetryServer(true, 0, token)
+      await srv.syncPeerTelemetryServer(true, 0, token, '127.0.0.1', '127.0.0.1')
       return srv
     }
 

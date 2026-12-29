@@ -86,7 +86,7 @@ module.exports = async (browser, panel) => {
     Object.assign(peer, {kind:'paired', status:'paired-only', probeMode:'none', probeTarget:null})
     Object.assign(window.demo.fleet, {onlineMachines:3, fullMetricsMachines:2, pairedOnlyMachines:1})
     Object.assign(window.demo.settings, {
-      enablePeerTelemetryServer:true, peerTelemetryReady:true, peerTelemetryPort:19680, peerTelemetryToken:'manual-only'
+      enablePeerTelemetryServer:true, peerTelemetryReady:true, peerBindIPv4:'100.64.1.2', peerTelemetryPort:19680, peerTelemetryToken:'manual-only'
     })
     const viewer = {id:'viewer', name:'Windows <pc>', code:'1234 5678 9ABC'}
     const candidate = {name:'Mac <img src=x>', target:'http://192.0.2.22:19680', linkedDeviceId:server.id}
@@ -116,6 +116,7 @@ module.exports = async (browser, panel) => {
   await $('#probeNowBtn:enabled').waitFor()
   assert.match(await activeText('#fleetCoresSub'), /· 2 已配对$/)
   // Host and viewer pairing controls share the narrow sidebar. Never contact the network.
+  assert.equal(await activeText('#peerEndpointBanner strong'), 'http://100.64.1.2:19680/telemetry')
   const lan = action => $('#lanPairing [data-lan="' + action + '"]')
   const fits = () => $('#lanPairing').evaluate(el => el.scrollWidth <= el.clientWidth + 1)
   await lan('open').click()

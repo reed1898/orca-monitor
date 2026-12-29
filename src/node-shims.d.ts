@@ -154,7 +154,7 @@ declare module 'node:url' {
 
 declare module 'node:http' {
   export interface IncomingMessage {
-    socket: { remoteAddress?: string }
+    socket: { remoteAddress?: string; localAddress?: string }
     method?: string
     url?: string
     statusCode?: number
@@ -172,6 +172,7 @@ declare module 'node:http' {
     end(chunk?: string | Uint8Array): this
   }
   export interface Server {
+    closeAllConnections(): void
     listen(port: number, host?: string, callback?: () => void): this
     close(callback?: () => void): this
     address(): { port: number; address: string } | string | null
